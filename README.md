@@ -6,6 +6,12 @@
 
 ## 本机运行
 
+在这台 Mac 上，可以双击项目目录里的 `启动练习.command`。也可以在 VS Code 菜单选择“终端 → 运行任务 → Kotoba Loop: dev”。启动后保留终端，浏览器会打开练习页面；按 `Control+C` 停止。重复启动会打开已运行的页面。
+
+VS Code 右上角的“Run Code”和底部“Go Live”不适用于这个项目。`.env.local` 是配置文件；查看服务状态请切换到底部“终端”，Java 扩展的“输出”与这个应用无关。
+
+启动脚本优先使用本机可选的 `.local/node/bin/node`，否则使用终端中的 Node.js。本机运行时路径不提交到 GitHub，项目可以在其他电脑使用标准 Node.js 环境启动。
+
 需要 Node.js 22.12+，推荐 Node.js 24。使用 VS Code 打开项目目录，在终端运行：
 
 ```sh

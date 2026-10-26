@@ -3,11 +3,13 @@
   "tasks": [
     {
       "label": "Kotoba Loop: dev",
-      "type": "npm",
-      "script": "dev",
+      "type": "process",
+      "command": "bash",
+      "args": ["scripts/dev.sh"],
+      "options": { "cwd": "${workspaceFolder}" },
       "isBackground": true,
       "problemMatcher": [],
-      "presentation": { "reveal": "always" }
+      "presentation": { "reveal": "always", "panel": "dedicated" }
     },
     {
       "label": "Kotoba Loop: build",
