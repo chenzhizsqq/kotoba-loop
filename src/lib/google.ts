@@ -1,18 +1,19 @@
 import type { PracticeBook, WorkbookData } from "../types";
 import { parseWorkbook, WorkbookError } from "./workbook";
+import type { Account } from "./library-model";
 
 const config = {
   clientId: import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim(),
   apiKey: import.meta.env.VITE_GOOGLE_API_KEY?.trim(),
   appId: import.meta.env.VITE_GOOGLE_APP_ID?.trim(),
 };
-export const googleConfigured = Boolean(
-  config.clientId && config.apiKey && config.appId,
-);
+export const googleConfigured = Boolean(config.clientId);
 export const templateUrl: string | undefined =
   import.meta.env.VITE_GOOGLE_TEMPLATE_URL?.trim();
 const scope = "https://www.googleapis.com/auth/drive.file";
-let access: { token: string; expires: number } | null = null;
+type Access = { token: string; expires: number };
+let access: Access | null = null;
+let authGeneration = 0;
 const scripts = new Map<string, Promise<void>>();
 
 function loadScript(url: string): Promise<void> {
@@ -45,22 +46,11 @@ let preparation: Promise<void> | null = null;
 export function prepareGoogle(): Promise<void> {
   if (!googleConfigured)
     return Promise.reject(
-      new Error("此版本尚未配置 Google 授权，请先使用 Excel 文件导入"),
+      new Error("此版本尚未配置 Google 连接。你可以先在APP内编辑并保存本机。"),
     );
   if (!preparation)
     preparation = (async () => {
-      await Promise.all([
-        loadScript("https://accounts.google.com/gsi/client"),
-        loadScript("https://apis.google.com/js/api.js"),
-      ]);
-      await new Promise<void>((resolve, reject) =>
-        gapi.load("picker", {
-          callback: resolve,
-          onerror: () => reject(new Error("Google 文件选择器加载失败")),
-          timeout: 15000,
-          ontimeout: () => reject(new Error("Google 文件选择器加载超时")),
-        }),
-      );
+      await loadScript("https://accounts.google.com/gsi/client");
     })().catch((e) => {
       preparation = null;
       throw e;
@@ -68,12 +58,17 @@ export function prepareGoogle(): Promise<void> {
   return preparation;
 }
 
-function authorize(): Promise<void> {
+function authorize(): Promise<Access> {
+  const generation = ++authGeneration;
   return new Promise((resolve, reject) => {
     const client = google.accounts.oauth2.initTokenClient({
       client_id: config.clientId!,
       scope,
       callback: (response) => {
+        if (generation !== authGeneration) {
+          reject(new Error("Google 连接已取消"));
+          return;
+        }
         if (response.error || !response.access_token) {
           reject(new Error("授权未完成，请重新连接 Google"));
           return;
@@ -87,7 +82,7 @@ function authorize(): Promise<void> {
           expires:
             Date.now() + Math.max(0, Number(response.expires_in) - 60) * 1000,
         };
-        resolve();
+        resolve(access);
       },
       error_callback: () =>
         reject(new Error("授权窗口已关闭或被拦截，请允许弹出窗口后重试")),
@@ -188,15 +183,156 @@ export async function connectGoogle(
   signal?: AbortSignal,
 ): Promise<PracticeBook> {
   await prepareGoogle();
-  await authorize();
+  if (!access || Date.now() >= access.expires) await authorize();
+  if (!config.apiKey || !config.appId)
+    throw new Error("旧表格导入未配置文件选择器，请改为下载Excel再导入。");
+  await loadScript("https://apis.google.com/js/api.js");
+  await new Promise<void>((resolve, reject) =>
+    gapi.load("picker", {
+      callback: resolve,
+      onerror: () => reject(new Error("旧表格选择器加载失败")),
+      timeout: 15000,
+      ontimeout: () => reject(new Error("旧表格选择器加载超时")),
+    }),
+  );
   const file = await selectFile();
   return readGoogleSheet(file.id, signal);
 }
 export function disconnectGoogle() {
-  if (access) {
-    const token = access.token;
-    access = null;
-    if (typeof google !== "undefined")
-      google.accounts.oauth2.revoke(token, () => {});
+  authGeneration++;
+  access = null;
+}
+
+export class DriveError extends Error {
+  constructor(
+    message: string,
+    public code:
+      "auth" | "quota" | "network" | "permission" | "storage" | "missing",
+  ) {
+    super(message);
   }
+}
+export type GoogleTransport = {
+  request(url: string, init?: RequestInit): Promise<Response>;
+};
+export async function connectDriveAccount(
+  signal?: AbortSignal,
+): Promise<{ account: Account; transport: GoogleTransport }> {
+  await prepareGoogle();
+  const session = await authorize();
+  if (signal?.aborted) throw new DOMException("连接已取消", "AbortError");
+  // Every connection closes over its own token. A late request from A cannot use B's token.
+  const transport: GoogleTransport = {
+    async request(url, init = {}) {
+      if (signal?.aborted || init.signal?.aborted)
+        throw new DOMException("请求已取消", "AbortError");
+      if (Date.now() >= session.expires)
+        throw new DriveError(
+          "Google 授权已过期。本机修改仍保留，请重新连接。",
+          "auth",
+        );
+      if (new URL(url).origin !== "https://www.googleapis.com")
+        throw new DriveError("已阻止无效的云端请求地址。", "permission");
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      signal?.addEventListener("abort", cancel, { once: true });
+      init.signal?.addEventListener("abort", cancel, { once: true });
+      const timeout = setTimeout(cancel, 25000);
+      try {
+        const response = await fetch(url, {
+          ...init,
+          headers: {
+            ...Object.fromEntries(new Headers(init.headers).entries()),
+            Authorization: `Bearer ${session.token}`,
+          },
+          signal: controller.signal,
+          redirect: "error",
+        });
+        if (response.status === 401)
+          throw new DriveError(
+            "Google 授权已失效。本机修改仍保留，请重新连接。",
+            "auth",
+          );
+        if (!response.ok) {
+          const detail = (await response.text()).slice(0, 8000);
+          if (
+            response.status === 429 ||
+            /rateLimitExceeded|userRateLimitExceeded/.test(detail)
+          )
+            throw new DriveError(
+              "Google 请求达到配额限制，修改已保留本机，请稍后同步。",
+              "quota",
+            );
+          if (/storageQuotaExceeded/.test(detail))
+            throw new DriveError(
+              "Google Drive 空间不足，修改已保留本机，请清理云盘或导出备份。",
+              "storage",
+            );
+          if (response.status === 403)
+            throw new DriveError(
+              "没有云端读写权限，请重新连接或检查Google配置。",
+              "permission",
+            );
+          if (response.status === 404)
+            throw new DriveError(
+              "云端文件已移动、删除或无法访问。本机内容不会被覆盖。",
+              "missing",
+            );
+          throw new DriveError(
+            "云端保存未完成，本机内容仍保留，请稍后重试。",
+            "network",
+          );
+        }
+        const bytes = await response.arrayBuffer();
+        if (bytes.byteLength > 6 * 1024 * 1024)
+          throw new DriveError(
+            "云端响应过大，已停止读取，未覆盖本机资料。",
+            "permission",
+          );
+        return new Response(
+          [204, 205, 304].includes(response.status) ? null : bytes,
+          {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+          },
+        );
+      } catch (error) {
+        if (signal?.aborted || init.signal?.aborted)
+          throw new DOMException("请求已取消", "AbortError");
+        if (error instanceof DriveError) throw error;
+        throw new DriveError(
+          "网络连接中断或超时，本机修改仍保留，请稍后同步。",
+          "network",
+        );
+      } finally {
+        clearTimeout(timeout);
+        signal?.removeEventListener("abort", cancel);
+        init.signal?.removeEventListener("abort", cancel);
+      }
+    },
+  };
+  const response = await transport.request(
+    "https://www.googleapis.com/drive/v3/about?fields=user(permissionId,emailAddress,displayName)",
+  );
+  const body = (await response.json()) as {
+    user?: {
+      permissionId?: string;
+      emailAddress?: string;
+      displayName?: string;
+    };
+  };
+  if (!body.user?.permissionId)
+    throw new DriveError(
+      "无法确认Google账号身份，未读取或创建练习资料。",
+      "permission",
+    );
+  return {
+    account: {
+      id: body.user.permissionId,
+      email: body.user.emailAddress ?? "",
+      name: body.user.displayName ?? "Google用户",
+    },
+    transport,
+  };
 }

@@ -1,60 +1,59 @@
-# Kotoba Loop（ことばループ）
+# Kotoba Loop（ことばループ）v0.4
 
-用自己准备好的日语对话练习听力和回答。直接输入普通日语，APP 自动在汉字上方补上平假名；轮到自己时停下来，点击“我答完了”继续。
+用自己准备好的日语对话练习听力和回答。直接在 APP 内编辑普通日语，自动显示平假名；轮到自己时停下来，点击“我答完了”继续。
 
-第一版使用 React、TypeScript 和 Vite。资料来自用户自己的 Google Sheet，或者从 Google Sheet 下载的 Excel 文件。应用不设运营方的题库数据库。
+React + TypeScript + Vite 浏览器版，采用**本地缓存＋各自用户的 Google Drive JSON**。不设运营方题库数据库，不需要用户准备或选择 Google Sheet。当前仅在本机运行，尚未公开发布。
 
 ## 本机运行
 
-在这台 Mac 上，可以双击项目目录里的 `启动练习.command`。也可以在 VS Code 菜单选择“终端 → 运行任务 → Kotoba Loop: dev”。启动后保留终端，浏览器会打开练习页面；按 `Control+C` 停止。重复启动会打开已运行的页面。
+在这台 Mac 上双击项目里的 `启动练习.command`，或者在 VS Code 选择“终端 → 运行任务 → Kotoba Loop: dev”。保留终端，按 `Control+C` 停止。重复启动会打开已运行的页面。`.env.local` 是配置文件，不是运行入口；VS Code 的“Run Code”和“Go Live”不适用于这个项目。
 
-VS Code 右上角的“Run Code”和底部“Go Live”不适用于这个项目。`.env.local` 是配置文件；查看服务状态请切换到底部“终端”，Java 扩展的“输出”与这个应用无关。
-
-启动脚本优先使用本机可选的 `.local/node/bin/node`，否则使用终端中的 Node.js。本机运行时路径不提交到 GitHub，项目可以在其他电脑使用标准 Node.js 环境启动。
-
-需要 Node.js 22.12+，推荐 Node.js 24。使用 VS Code 打开项目目录，在终端运行：
+其他电脑使用 Node.js 22.12+（推荐24），在项目目录运行：
 
 ```sh
 npm ci
 npm run dev
 ```
 
-打开终端显示的网址，默认是 `http://127.0.0.1:5173/`。
+打开终端显示的网址，默认 `http://127.0.0.1:5173/`。启动脚本也支持本机忽略目录 `.local/node/bin/node`，没有修改系统 Node。
 
 ```sh
-npm test       # 注音、模板校验和数据隔离测试
-npm run build # TypeScript 检查及生产构建
+npm test
+npm run build
 npm run preview
 ```
 
-## 目前可以使用
+## 开始练习
 
-- 三段虚构示例：自我介绍、项目经历、团队沟通。
-- 预备台词和听答练习两种模式。
-- 自动生成汉字读音，可切换汉字＋平假名、只看平假名和只看原文。
-- 独立的“日语自动注音”页面，粘贴日语即可转换和复制平假名。
-- 原文揭示、隐藏回答、中文释义。
-- 设备日语朗读、语速选择、暂停、重听、上一句。
-- 回答后手动继续，练习完成后标记掌握或需再练。
-- `.xlsx` 文件导入：按表头匹配，检查字段、唯一ID、顺序、关联和注音。
-- 标准 Excel 模板下载、字段说明及示例。
-- 本机复习标记、JSON记录导出。标记按练习来源隔离，文件按内容指纹区分。
-- Google OAuth + Picker + Sheets 读取适配器；需要部署者完成下述Google应用配置后才启用。
+1. 点击“登录 Google”：APP 自动查找或创建该用户 Drive 中的私人 `Kotoba Loop` 文件夹、练习册、设置和复习进度。不弹出选表器。
+2. 在“我的练习资料”填写练习册、场景、对方台词和自己的回答。平假名自动生成；特殊姓名或地名可在独立字段校正读音。
+3. 点击“开始练习”，选择汉字＋平假名、纯平假名或原文。听对方说，再开口回答；支持语速、重听、自评和复习标记。
+4. 查看保存状态。可先不登录，在本机编辑；登录后由用户明确选择是否复制未登录草稿到账号。
 
-当前没有录音、发音评分、AI对话或后台同步。没有接入任何按量付费的AI或语音合成服务。
+释义可选中文、英语、越南语等语言，UTF-8 JSON 保留各语言文字与 emoji；自动注音和朗读针对日语。
 
-自动注音使用随站点提供的 Kuromoji/IPADIC 词典，在浏览器的 Web Worker 中运行。首次使用会从本站加载约17MB词典；启动和构建时自动从 npm 依赖复制词典，无需额外API key或后台配置，不调用收费转换接口，也不把练习文字发送到外部转换服务。词典文件的浏览器缓存受浏览器策略影响，不代表完整离线应用。相关开源许可保存在 `public/third-party-notices.txt`。
+## 保存与同步
 
-## 用自己的资料练习
+- 修改先保存到当前浏览器的 IndexedDB，事务完成才显示“本机已保存”。设置、正文、每册复习进度分别保存，按 Google 账号隔离。
+- 停止输入5秒后安排自动同步，自动请求间隔至少30秒；“立即同步”可立即执行。只有服务端确认后才显示云端已同步，并显示上次同步时间。
+- 断网或授权过期时保留草稿；重新连接同一账号继续。令牌只在内存，关闭页面后需要重新连接。网页关闭后不保证后台上传。
+- 每册正文、每册进度、设置使用独立 JSON 版本文件；`index.json` 是可重建目录。多个设备同时修改会保存为分支，提示选择本机或云端版本，不用最后一次写入强行覆盖。
+- 通常保留3个版本，未解决冲突的分支不清理。历史恢复会创建新版本。移入 APP 回收站30天内可恢复；用户确认清理到期内容后移入 Drive 回收站，不永久删除。
+- 每册最多5000句、5MiB正文；大量内容拆成多个练习册，只下载当前选择册的正文。离线仅能使用本机已经缓存的内容，词典首次加载约17MB；这不是完整离线 PWA。
+- 可导出当前或全部练习册及复习进度为 JSON；导入前预览，选择新建副本或合并到当前册，重新生成ID并对应复习记录。不支持的协议版本、损坏文件、账号切换或存储失败会停止相关操作。
+- 清理浏览器会删除本机缓存。退出可保留本机副本；清除副本前须同步，或导出并确认备份已保存。云端资料不放在开发者的 Drive。
 
-1. 在“我的练习资料”下载模板，或者使用自己的原生 Google Sheet 模板。
-2. 在 Google Sheet 中编辑 `Config`、`Dialogues` 和 `Turns` 三个工作表。
-3. 未配置Google直连时，选择“文件 → 下载 → Microsoft Excel（.xlsx）”，再在APP中导入。
-4. 资料通过校验后，会替换示例练习册；校验失败时保留上一份可用资料并显示错误。
+原有 Excel / Google Sheet 仅作为“导入、备份与账号管理”中的可选旧资料导入。只读取，不修改源表；日常使用无需填写表格格式。
 
-文件只在浏览器中解析，不会上传到运营方服务器。刷新或关闭网页后，需要重新导入文件。复习标记保存在当前浏览器，清理浏览器数据会删除标记；可下载JSON备份。目前JSON导出用于留存，还未提供恢复导入。
+## 读音、朗读与费用
 
-## 表格格式
+自动注音采用开源 Kuromoji/IPADIC，在浏览器 Web Worker 中处理，词典随本站提供，不把日语发送到收费转换服务。自动读音可能误判姓名、地名和多音词，允许手动校正；未知词保留原文并提示。许可见 `public/third-party-notices.txt`。
+
+朗读使用浏览器 Web Speech API，仅选择标记为 `localService` 的本机日语音色；缺少音色时提示安装系统日语语音，不自动改用在线音色。不同设备需实际试听。
+
+没有接入付费AI、转写、评分或云TTS服务，也没有新增SDK。Drive使用用户自己的存储额度；API配额、Google账号容量、静态网站托管和域名成本以各服务条款为准，不能承诺无限量永久免费。应用不需要自建业务数据库。
+
+## 可选：旧表格导入格式
 
 协议版本是 `2`，与应用版本分别编号。第一行必须是表头，列顺序可以调换，选填列仍需保留表头。忽略全空行和未知列，不使用行号作为台词标识。
 
@@ -89,48 +88,36 @@ APP 自动生成 `よろしくおねがい`、`かいはつのけいけんがあ
 
 第一版限5MB的Excel文件、100条配置、1000个场景、5000条台词。较大的练习资料请拆成多个练习册。
 
-## 启用 Google 直连
+## Google 应用配置
 
-目前代码已实现连接流程，但仓库不包含任何Google应用凭据。未配置时，界面明确显示“Google直连尚未启用”，仍可使用示例和Excel导入。
+部署者需要自己的 Google Cloud Web OAuth 客户端。普通用户仅登录，不需要创建 Cloud 项目、API key或整理文件。
 
-1. 在自己的 Google Cloud 项目启用 Google Sheets API、Google Drive API、Google Picker API。
-2. 配置OAuth应用和测试用户，创建“Web应用”客户端。开发环境的授权JavaScript来源填写实际地址，例如 `http://127.0.0.1:5173`。`localhost` 与 `127.0.0.1` 是不同来源，需要分别配置。
-3. 创建用于Picker的浏览器API key，限制可用API和来源。Google当前文档要求Picker的key来源限制也包含 `https://docs.google.com/*`；具体以官方文档为准。
-4. 从同一项目取得Web客户端ID、API key和项目编号，复制 `.env.example` 为 `.env.local`，填写 `VITE_GOOGLE_CLIENT_ID`、`VITE_GOOGLE_API_KEY`、`VITE_GOOGLE_APP_ID`，重启开发服务器。
-5. 可选：`VITE_GOOGLE_TEMPLATE_URL` 填写供用户复制的模板网址。开发时可以使用私有模板，面向公众发布前需另行准备可复制的公开示例模板，不能链接个人练习资料。
-6. 点击“连接Google Sheet”，在Google选择器选择一份符合格式的原生Google表格。
+1. 启用 Google Drive API，配置外部 OAuth 应用及测试用户。
+2. Web 客户端的授权 JavaScript 来源填写实际地址。`http://127.0.0.1:5173` 与 `http://localhost:5173` 为不同来源，分别配置。
+3. 复制 `.env.example` 为 `.env.local`，填写公开的 `VITE_GOOGLE_CLIENT_ID`，重启开发服务器。**不要填写 client secret、访问令牌等秘密。**
+4. 可选旧 Google Sheet 导入还需要 Sheets API、Picker API，以及同项目的受限浏览器 key 和项目编号（`VITE_GOOGLE_API_KEY`、`VITE_GOOGLE_APP_ID`）。这些不参与新的 Drive JSON 主流程。
 
-这些 `VITE_*` 配置会被打包到网页中，是公开应用标识，**不要填写OAuth client secret、私人访问令牌或其他服务密钥**。访问令牌只保存在内存中，通过Authorization头访问Google；不会写入localStorage或日志。授权到期或撤销时，需要重新连接。
+仅使用原有 `drive.file` 范围，读写APP创建或用户明确选择的文件，不请求整个Drive。新主流程不增加授权范围。Bearer令牌在内存中按会话捕获；切换账号取消旧请求，禁止旧账号响应更新新账号界面；令牌不写入 IndexedDB、localStorage、JSON或日志。
 
-使用 `drive.file` 按文件授权，不请求整个Drive或所有表格的访问权限。该scope本身包含编辑能力，但第一版适配器仅发送GET请求读取素材。只粘贴一个私有表链接不等于授权。切换连接时先清掉旧素材，未授权时使用虚构示例。
+本机已配置开发测试应用，`.env.local` 不提交。正式发布还需要HTTPS域名、隐私说明、联系渠道，以及Google要求的品牌或应用验证。目前测试用户范围仍由原项目配置决定。
 
-2026-10-27 已在本机测试环境完成单账号真实 OAuth 授权、Picker 选表、读取三个工作表及刷新验证。连接时会关闭应用自己的原生弹窗，让 Google Picker 正常接收输入；连接失败时重新打开说明与错误提示。凭据仅保存在本机忽略的 `.env.local`，其他部署仍须自行配置。双账户权限隔离、取消授权和授权过期还需进一步验证；当前仍是测试应用，尚未公开发布。
+官方参考：[浏览器OAuth](https://developers.google.com/identity/oauth2/web/guides/use-token-model)、[Drive按文件权限](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)、[Drive上传](https://developers.google.com/workspace/drive/api/guides/manage-uploads)。
 
-官方参考：[Google Picker](https://developers.google.com/workspace/drive/picker/guides/web-picker-sample)、[浏览器OAuth](https://developers.google.com/identity/oauth2/web/guides/use-token-model)、[Sheets范围读取](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/batchGet)。
-
-## 模块结构
+## 模块结构与验证
 
 ```text
-src/data/workbook.json    示例数据的唯一来源
-src/lib/ruby.ts          注音语法与显示/朗读文本
-src/lib/japanese-engine.ts  自动读音与送假名对齐
-src/lib/japanese.worker.ts  浏览器词典加载与后台分析
-src/lib/japanese.ts      练习资料自动注音与缓存
-src/lib/workbook.ts      Sheet格式校验与Excel导入
-src/lib/google.ts        Google授权、Picker与只读访问
-src/lib/reviews.ts       本机复习标记
-src/hooks/useSpeech.ts   日语朗读与取消控制
-src/components/          注音组件与图标
-src/App.tsx              页面与听答流程
-public/                  模板及站点图标
+src/lib/library-model.ts        资料协议、校验、版本图、练习适配
+src/lib/library-storage.ts      IndexedDB事务
+src/lib/library-controller.ts   本机优先保存、同步、冲突、恢复与账号切换
+src/lib/drive-library.ts        Drive目录、JSON不可变版本、历史清理
+src/lib/google.ts               OAuth、会话隔离的Drive请求、可选旧表格读取
+src/hooks/useLibrary.ts         React状态订阅、重连、页面离开提示
+src/components/LibraryPanel.tsx  APP内编辑、备份、同步与冲突界面
+src/lib/japanese*.ts            自动注音、词典和缓存
+src/hooks/useSpeech.ts          本机日语朗读
+src/App.tsx                    页面与听答流程
 ```
 
-## 发布前还要完成
+单元测试覆盖真实日语词典、旧格式兼容、UTF-8和容量限制、响应丢失后的幂等重试、上传期间继续输入、并发分支、离线冲突、账号隔离、授权过期、存储失败、历史恢复和Drive上传协议。模拟云端测试不替代真实多账号及手机设备验收；实施记录见 `docs/implementation.md`。
 
-生产构建输出在 `dist/`，可以部署到支持静态网页的托管服务。当前仅本机预览，没有发布到公网。
-
-公开使用Google授权前，需要自己的可验证域名、HTTPS、准确的主页、隐私说明和联系渠道，以及Google要求的品牌或应用验证。具体要求见[Google生产环境政策](https://developers.google.com/identity/protocols/oauth2/production-readiness/policy-compliance)。
-
-手机浏览器的日语音色、暂停和播放体验仍需用真实iPhone/Android试听。网页会优先选择设备本地日语语音；如果没有可用日语语音，会提示添加语音或更换设备，仍可看稿。浏览器或设备实现可能调用系统在线语音，不能保证所有音色都离线工作。
-
-当前架构没有付费语音API调用；用户资料使用自己的Google表格。GoogleAPI配额和托管服务的免费额度以发布时的条款为准，不能承诺无限量永久免费。
+生产构建输出到 `dist/`。公开部署、真实iPhone/Android音色与长时间弱网测试仍需发布前验收。

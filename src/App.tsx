@@ -1,55 +1,64 @@
 import { useEffect, useRef, useState } from "react";
-import type { PracticeBook, ReviewMap, ReviewMark, Turn } from "./types";
-import { demoBook, demoWorkbook } from "./data/demo";
-import { importExcel } from "./lib/workbook";
-import {
-  connectGoogle,
-  disconnectGoogle,
-  googleConfigured,
-  prepareGoogle,
-  readGoogleSheet,
-  templateUrl,
-} from "./lib/google";
+import type { PracticeBook, ReviewMark, Turn } from "./types";
+import { demoBook } from "./data/demo";
+import { connectGoogle, googleConfigured, prepareGoogle } from "./lib/google";
 import { loadReviews, reviewKey, saveReview } from "./lib/reviews";
 import { useSpeech } from "./hooks/useSpeech";
+import { useLibrary } from "./hooks/useLibrary";
+import { fromPractice, practiceFromDocument } from "./lib/library-model";
 import { Icon } from "./components/Icon";
 import RubyText, { type ReadingMode } from "./components/RubyText";
 import JapaneseReading from "./components/JapaneseReading";
+import LibraryPanel, {
+  downloadJSON,
+  saveLabel,
+} from "./components/LibraryPanel";
 import { annotateBook } from "./lib/japanese";
 
 type Page = "practice" | "reading" | "materials" | "reviews";
 type Modal = "connect" | "template" | null;
 
 function App() {
-  const [book, setBook] = useState<PracticeBook>(demoBook);
+  const { state: libraryState, controller, connect } = useLibrary();
+  const active = controller.getBook();
+  const context = libraryState.selectedId
+    ? libraryState.owner + ":" + libraryState.selectedId
+    : "demo";
+  const [preparedBook, setBook] = useState<PracticeBook>(demoBook);
+  const [loadedContext, setLoadedContext] = useState("demo");
+  const book = loadedContext === context ? preparedBook : demoBook;
   const [page, setPage] = useState<Page>("practice");
   const [dialogueId, setDialogueId] = useState(demoBook.dialogues[0].id);
   const [mode, setMode] = useState<"practice" | "prepare">("practice");
-  const [index, setIndex] = useState(0);
-  const [finished, setFinished] = useState(false);
-  const [readingMode, setReadingMode] = useState<ReadingMode>("ruby");
-  const [readingState, setReadingState] = useState("loading");
+  const [index, setIndex] = useState(0),
+    [finished, setFinished] = useState(false);
+  const readingMode = controller.getSettings().readingMode;
+  const setReadingMode = (value: ReadingMode) =>
+    controller.updateSettings({ readingMode: value });
+  const speed = controller.getSettings().speed;
+  const setSpeed = (value: number) =>
+    controller.updateSettings({ speed: value });
+  const [readingState, setReadingState] = useState("loading"),
+    [readingIssue, setReadingIssue] = useState("");
   const [readingRetry, setReadingRetry] = useState(0);
-  const [reveal, setReveal] = useState(false);
-  const [showAnswer, setShowAnswer] = useState(true);
-  const [translation, setTranslation] = useState(false);
-  const [speed, setSpeed] = useState(0.85);
-  const [modal, setModal] = useState<Modal>(null);
-  const [templateTab, setTemplateTab] =
-    useState<keyof typeof demoWorkbook>("Config");
-  const [filter, setFilter] = useState("全部");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [reveal, setReveal] = useState(false),
+    [showAnswer, setShowAnswer] = useState(true),
+    [translation, setTranslation] = useState(false);
+  const [modal, setModal] = useState<Modal>(null),
+    [filter, setFilter] = useState("全部"),
+    [error, setError] = useState("");
   const [googleReady, setGoogleReady] = useState(false);
-  const [reviews, setReviews] = useState<ReviewMap>(() =>
+  const [googleRetry, setGoogleRetry] = useState(0);
+  const [demoReviews, setDemoReviews] = useState(() =>
     loadReviews(demoBook.source),
   );
-  const fileInput = useRef<HTMLInputElement>(null);
+  const reviews =
+    context === "demo"
+      ? demoReviews
+      : controller.getReviews(libraryState.selectedId!);
   const dialog = useRef<HTMLDialogElement>(null);
-  const operation = useRef(0);
-  const abort = useRef<AbortController | null>(null);
   const speech = useSpeech();
-
+  const available = loadedContext === context && readingState === "ready";
   const dialogue =
     book.dialogues.find((d) => d.id === dialogueId) ?? book.dialogues[0];
   const current = dialogue.turns[index];
@@ -73,61 +82,80 @@ function App() {
     ? 100
     : Math.round((index / dialogue.turns.length) * 100);
   const sourceLabel =
-    book.source.kind === "google"
-      ? "Google Sheet 已连接"
-      : book.source.kind === "file"
-        ? "Excel 已导入"
-        : "示例练习册";
+    context === "demo"
+      ? "示例练习册"
+      : libraryState.connected
+        ? "个人 Drive JSON"
+        : "本机练习册";
   const tags = ["全部", ...new Set(book.dialogues.flatMap((d) => d.tags))];
 
   useEffect(() => {
-    if (book !== demoBook) {
-      setReadingState("ready");
-      return;
-    }
-    let active = true;
+    let activeEffect = true;
+    speech.stop();
     setReadingState("loading");
-    annotateBook(demoBook)
-      .then((next) => {
-        if (active) {
-          setBook(next);
-          setReadingState("ready");
+    setReadingIssue("");
+    setIndex(0);
+    setFinished(false);
+    setReveal(false);
+    setTranslation(false);
+    setFilter("全部");
+    (async () => {
+      try {
+        if (context !== "demo" && (!active || active.deletedAt)) {
+          setReadingState("empty");
+          return;
         }
-      })
-      .catch(() => {
-        if (active) setReadingState("error");
-      });
+        const base =
+          context === "demo"
+            ? demoBook
+            : practiceFromDocument(active!, libraryState.owner);
+        if (!base) {
+          if (activeEffect) setReadingState("empty");
+          return;
+        }
+        const next = await annotateBook(base);
+        if (!activeEffect) return;
+        setBook(next);
+        setLoadedContext(context);
+        setDialogueId((previous) =>
+          next.dialogues.some((d) => d.id === previous)
+            ? previous
+            : next.dialogues[0].id,
+        );
+        setReadingState("ready");
+      } catch (e) {
+        if (activeEffect) {
+          setReadingIssue((e as Error).message);
+          setReadingState("error");
+        }
+      }
+    })();
     return () => {
-      active = false;
+      activeEffect = false;
     };
-  }, [book, readingRetry]);
-
+  }, [active, context, libraryState.owner, readingRetry, speech.stop]);
   useEffect(() => {
     if (modal) dialog.current?.showModal();
     else dialog.current?.close();
   }, [modal]);
   useEffect(() => {
-    if (!googleConfigured || modal !== "connect") return;
-    let active = true;
-    prepareGoogle()
-      .then(() => {
-        if (active) setGoogleReady(true);
-      })
-      .catch((e) => {
-        if (active) setError((e as Error).message);
-      });
+    let live = true;
+    if (googleConfigured)
+      prepareGoogle()
+        .then(() => {
+          if (live) setGoogleReady(true);
+        })
+        .catch((e) => {
+          if (live) setError((e as Error).message);
+        });
     return () => {
-      active = false;
+      live = false;
     };
-  }, [modal]);
-  useEffect(
-    () => () => {
-      abort.current?.abort();
-      operation.current++;
-    },
-    [],
-  );
-
+  }, [modal, googleRetry]);
+  function changePage(next: Page) {
+    speech.stop();
+    setPage(next);
+  }
   function selectDialogue(id: string) {
     speech.stop();
     setDialogueId(id);
@@ -137,35 +165,22 @@ function App() {
     setTranslation(false);
     setPage("practice");
   }
-  function changePage(next: Page) {
-    speech.stop();
-    setPage(next);
-  }
-  function loadBook(next: PracticeBook) {
-    speech.stop();
-    setBook(next);
-    setDialogueId(next.dialogues[0].id);
-    setIndex(0);
-    setFinished(false);
-    setReveal(false);
-    setTranslation(false);
-    setFilter("全部");
-    setReviews(loadReviews(next.source));
-    setError("");
-    setPage("practice");
-    setModal(null);
-  }
   function closeModal() {
-    operation.current++;
-    abort.current?.abort();
-    setBusy(false);
     setModal(null);
   }
   function mark(value: ReviewMark) {
     try {
-      setReviews(saveReview(book.source, reviews, dialogue.id, value));
-    } catch {
-      setError("浏览器无法保存复习标记，请检查存储权限。你仍可以继续练习。");
+      if (context === "demo")
+        setDemoReviews(
+          saveReview(demoBook.source, reviews, dialogue.id, value),
+        );
+      else
+        controller.updateReviews(libraryState.selectedId!, {
+          ...reviews,
+          [dialogue.id]: { mark: value, updatedAt: new Date().toISOString() },
+        });
+    } catch (e) {
+      setError((e as Error).message);
     }
   }
   function playTurn(turn: Turn, at?: number, continueAfter = false) {
@@ -187,10 +202,10 @@ function App() {
       setFinished(true);
       return;
     }
-    const nextIndex = index + 1;
-    setIndex(nextIndex);
-    if (dialogue.turns[nextIndex].role === "partner")
-      playTurn(dialogue.turns[nextIndex], nextIndex, true);
+    const at = index + 1;
+    setIndex(at);
+    if (dialogue.turns[at].role === "partner")
+      playTurn(dialogue.turns[at], at, true);
   }
   function previous() {
     speech.stop();
@@ -206,108 +221,43 @@ function App() {
     setReveal(false);
     setTranslation(false);
   }
-  async function onFile(file?: File) {
-    if (!file) return;
-    const op = ++operation.current;
-    setBusy(true);
-    setError("");
-    try {
-      const nextBook = await annotateBook(await importExcel(file));
-      if (operation.current !== op) return;
-      disconnectGoogle();
-      loadBook(nextBook);
-    } catch (e) {
-      if (operation.current === op) setError((e as Error).message);
-    } finally {
-      if (operation.current === op) setBusy(false);
-      if (fileInput.current) fileInput.current.value = "";
-    }
-  }
   async function onGoogle() {
-    if (busy || !googleConfigured || !googleReady) return;
-    const op = ++operation.current;
-    abort.current?.abort();
-    abort.current = new AbortController();
-    speech.stop();
-    setBook(demoBook);
-    setDialogueId(demoBook.dialogues[0].id);
-    setIndex(0);
-    setFinished(false);
-    setReviews(loadReviews(demoBook.source));
-    setFilter("全部");
-    setBusy(true);
-    setError("");
-    // Google Picker mounts under body and cannot receive input behind a native modal.
+    if (!googleReady || libraryState.connecting) return;
     dialog.current?.close();
     setModal(null);
-    try {
-      const nextBook = await annotateBook(
-        await connectGoogle(abort.current.signal),
-      );
-      if (operation.current !== op) {
-        disconnectGoogle();
-        return;
-      }
-      loadBook(nextBook);
-    } catch (e) {
-      if (operation.current === op && (e as Error).name !== "AbortError") {
-        disconnectGoogle();
-        setError((e as Error).message);
-        setModal("connect");
-      }
-    } finally {
-      if (operation.current === op) setBusy(false);
-    }
-  }
-  async function refresh() {
-    if (book.source.kind !== "google" || !book.source.id || busy) return;
-    const op = ++operation.current;
-    setBusy(true);
-    setError("");
     speech.stop();
-    abort.current?.abort();
-    abort.current = new AbortController();
-    try {
-      const nextBook = await annotateBook(
-        await readGoogleSheet(book.source.id, abort.current.signal),
-      );
-      if (op === operation.current) loadBook(nextBook);
-    } catch (e) {
-      if (op === operation.current) {
-        disconnectGoogle();
-        loadBook(demoBook);
-        setError((e as Error).message);
-      }
-    } finally {
-      if (op === operation.current) setBusy(false);
-    }
+    setPage("materials");
+    await connect();
   }
-  function disconnect() {
-    operation.current++;
-    abort.current?.abort();
-    disconnectGoogle();
-    setBusy(false);
-    loadBook(demoBook);
+  async function legacyImport() {
+    const owner = libraryState.owner;
+    const next = await connectGoogle();
+    if (controller.getSnapshot().owner !== owner)
+      throw new Error("账号已切换，已取消导入。");
+    if (
+      window.confirm(
+        "导入「" +
+          next.source.name +
+          "」的" +
+          next.dialogues.length +
+          "个场景到当前账号？原表格不会修改。",
+      )
+    ) {
+      await controller.createBook(fromPractice(next));
+      setPage("materials");
+    }
   }
   function exportReviews() {
-    const payload = {
-      format: "kotoba-loop-reviews-v1",
-      source: book.source,
-      exportedAt: new Date().toISOString(),
-      reviews,
-    };
-    const url = URL.createObjectURL(
-      new Blob([JSON.stringify(payload, null, 2)], {
-        type: "application/json",
-      }),
+    downloadJSON(
+      {
+        format: "kotoba-loop-reviews-v1",
+        source: book.source,
+        exportedAt: new Date().toISOString(),
+        reviews,
+      },
+      "kotoba-loop-reviews.json",
     );
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "kotoba-loop-reviews.json";
-    a.click();
-    URL.revokeObjectURL(url);
   }
-
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -374,23 +324,21 @@ function App() {
           className="sidebar-source"
           onClick={() => {
             setError("");
-            setModal("connect");
+            changePage("materials");
           }}
         >
           <span className="source-icon">
             <Icon name="sheet" />
           </span>
           <span>
-            <strong>
-              {book.source.kind === "demo" ? "连接你的练习表" : "管理练习资料"}
-            </strong>
+            <strong>我的练习册与同步</strong>
             <small>你的资料，由你保管</small>
           </span>
           <Icon name="chevron" size={15} />
         </button>
         <div className="sidebar-footer">
           <span className="tiny-dot" />
-          浏览器练习版<span>v0.1</span>
+          浏览器练习版<span>v0.4</span>
         </div>
       </aside>
 
@@ -418,32 +366,83 @@ function App() {
               className="button button-outline small"
               onClick={() => {
                 setError("");
-                setModal("connect");
+                if (libraryState.connected) changePage("materials");
+                else setModal("connect");
               }}
             >
               <Icon name="sheet" size={17} />
-              <span>连接 Google Sheet</span>
+              <span>
+                {libraryState.connected ? "Google 已连接" : "登录 Google"}
+              </span>
             </button>
           </div>
         </header>
         <main>
           {page === "reading" && <JapaneseReading />}
-          {page === "practice" && readingState !== "ready" && (
-            <div className="notice" role="status">
-              <Icon name="info" />
-              <p>
-                {readingState === "loading"
-                  ? "正在自动补充平假名…首次使用需加载约 17MB 的日语词典。"
-                  : "自动注音词典未能加载，当前显示原文。请重试。"}
-              </p>
-              {readingState === "error" && (
-                <button
-                  className="button button-outline small"
-                  onClick={() => setReadingRetry((value) => value + 1)}
+          {(page === "practice" || page === "reviews") && !available && (
+            <section className="notice" role="status">
+              <div>
+                <strong>
+                  {readingState === "empty"
+                    ? "先写好一段对话，再来练习"
+                    : readingState === "error"
+                      ? "读音准备尚未完成"
+                      : "正在准备台词与自动注音…"}
+                </strong>
+                <p>
+                  {readingState === "empty"
+                    ? "请在练习册中填写至少一句对方台词和一句自己的回答。资料会先保存在本机。"
+                    : readingIssue || "首次使用需加载约17MB日语词典，请稍候。"}
+                </p>
+                <div className="button-row">
+                  <button
+                    className="button button-outline small"
+                    onClick={() => changePage("materials")}
+                  >
+                    编辑练习册
+                  </button>
+                  {readingState === "error" && (
+                    <button
+                      className="text-button"
+                      onClick={() => setReadingRetry((value) => value + 1)}
+                    >
+                      重试注音
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
+          {(page === "practice" || page === "reviews") && (
+            <div className="practice-library-picker">
+              <label>
+                当前练习册
+                <select
+                  aria-label="当前练习册"
+                  value={libraryState.selectedId ?? ""}
+                  onChange={(event) => {
+                    speech.stop();
+                    void controller.select(event.target.value || null);
+                  }}
                 >
-                  重试自动注音
-                </button>
-              )}
+                  <option value="">体验示例练习册</option>
+                  {controller
+                    .summaries()
+                    .filter((item) => !item.deletedAt)
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <button
+                className="text-button"
+                onClick={() => changePage("materials")}
+              >
+                {libraryState.selectedId ? "编辑与同步" : "新建我的练习册"}
+                <Icon name="arrow" size={16} />
+              </button>
             </div>
           )}
           {error && (
@@ -468,7 +467,7 @@ function App() {
               <p>{speech.error}</p>
             </div>
           )}
-          {page === "practice" && (
+          {page === "practice" && available && (
             <>
               <section className="page-heading">
                 <div>
@@ -914,7 +913,7 @@ function App() {
                     <h3>用自己的内容练习</h3>
                     <p>
                       {book.source.kind === "demo"
-                        ? "这里是虚构示例。连接自己的表格，换成你真正要说的话。"
+                        ? "这里是虚构示例。在APP内新建练习册，换成你真正要说的话。"
                         : `当前资料：${book.source.name}`}
                     </p>
                     <button
@@ -934,192 +933,27 @@ function App() {
                 <Icon name="info" size={14} />
                 {book.source.kind === "demo"
                   ? "示例台词仅用于体验，请换成自己的真实准备稿。"
-                  : "练习资料只在当前页面读取，关闭页面后需要重新导入或连接。"}{" "}
-                复习标记保存在当前浏览器。
+                  : "练习资料自动保存到本机，连接Google后可同步到个人云盘。"}{" "}
+                复习标记与当前练习册分别保存。
               </p>
             </>
           )}
 
           {page === "materials" && (
-            <>
-              <section className="page-heading">
-                <div>
-                  <div className="eyebrow">YOUR WORDS, YOUR SHEET.</div>
-                  <h1>
-                    你的练习资料<span className="heading-dot">。</span>
-                  </h1>
-                  <p>
-                    先整理好自己要说的话，再让它变成一段可以反复练习的对话。
-                  </p>
-                </div>
-              </section>
-              <section className="material-intro">
-                <div className="material-illustration" aria-hidden="true">
-                  <span className="paper-corner" />
-                  <Icon name="sheet" size={44} />
-                  <div className="paper-line" />
-                  <div className="paper-line short" />
-                  <span className="paper-kana">あ</span>
-                </div>
-                <div>
-                  <span className="card-overline">从一张表格开始</span>
-                  <h2>把 Google Sheet 变成练习册。</h2>
-                  <p>
-                    每位用户维护自己的表格。按照模板填写场景和普通日语台词，
-                    <br className="desktop-break" />
-                    APP 自动补充平假名，负责朗读和练习，资料仍由你自己保管。
-                  </p>
-                  <div className="button-row">
-                    <button
-                      className="button button-primary"
-                      onClick={() => {
-                        setError("");
-                        setModal("connect");
-                      }}
-                    >
-                      <Icon name="link" />
-                      连接 Google Sheet
-                    </button>
-                    <button
-                      className="button button-outline"
-                      onClick={() => setModal("template")}
-                    >
-                      <Icon name="book" />
-                      查看模板格式
-                    </button>
-                  </div>
-                </div>
-              </section>
-              <div className="material-grid">
-                <section className="white-card">
-                  <div className="section-top">
-                    <h2>三个工作表，一套清楚的格式</h2>
-                    <button
-                      className="text-button"
-                      onClick={() => setModal("template")}
-                    >
-                      查看字段
-                      <Icon name="arrow" size={16} />
-                    </button>
-                  </div>
-                  <div className="schema-row">
-                    <span className="schema-number">01</span>
-                    <code>Config</code>
-                    <span>版本与默认语言</span>
-                  </div>
-                  <div className="schema-row">
-                    <span className="schema-number">02</span>
-                    <code>Dialogues</code>
-                    <span>场景名称、标签与启用状态</span>
-                  </div>
-                  <div className="schema-row">
-                    <span className="schema-number">03</span>
-                    <code>Turns</code>
-                    <span>双方的普通日语台词与顺序</span>
-                  </div>
-                  <div className="annotation-example">
-                    <strong>直接写普通日语，自动补充读音</strong>
-                    <code>経験があります。</code>
-                    <span className="annotation-arrow">显示为</span>
-                    <p className="japanese-text">
-                      <RubyText
-                        tokens={[
-                          { text: "経験", reading: "けいけん" },
-                          { text: "があります。" },
-                        ]}
-                      />
-                    </p>
-                  </div>
-                </section>
-                <section className="white-card import-card">
-                  <span className="card-overline">也可以从文件开始</span>
-                  <h2>下载、填写，再导入。</h2>
-                  <p>
-                    模板可以上传到 Google Sheet 编辑。填写后，下载为
-                    Excel，再导入这里；无需把表格公开。
-                  </p>
-                  <a
-                    className="button button-outline"
-                    href="/kotoba-loop-template.xlsx"
-                    download
-                  >
-                    <Icon name="download" />
-                    下载 Excel 模板
-                  </a>
-                  <button
-                    className="button button-primary"
-                    disabled={busy}
-                    onClick={() => fileInput.current?.click()}
-                  >
-                    <Icon name="upload" />
-                    {busy ? "正在读取并自动注音…" : "导入 Excel 文件"}
-                  </button>
-                  <small>支持 .xlsx，最大 5MB。文件在浏览器内处理。</small>
-                  {templateUrl && (
-                    <a
-                      className="text-button"
-                      href={templateUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      打开 Google Sheet 模板
-                      <Icon name="arrow" size={16} />
-                    </a>
-                  )}
-                </section>
-              </div>
-              <section className="white-card current-source">
-                <div>
-                  <span className="card-overline">当前练习册</span>
-                  <h2>{book.source.name}</h2>
-                  <p>
-                    {book.dialogues.length} 个场景 ·{" "}
-                    {book.dialogues.reduce((sum, d) => sum + d.turns.length, 0)}{" "}
-                    条台词 · {sourceLabel}
-                  </p>
-                </div>
-                <div className="button-row">
-                  {book.source.kind === "google" && (
-                    <button
-                      className="button button-outline"
-                      disabled={busy}
-                      onClick={refresh}
-                    >
-                      <Icon name="refresh" />
-                      {busy ? "正在刷新…" : "刷新表格"}
-                    </button>
-                  )}
-                  {book.source.kind !== "demo" && (
-                    <button
-                      className="button button-outline"
-                      onClick={disconnect}
-                    >
-                      <Icon name="logout" />
-                      断开并清除素材
-                    </button>
-                  )}
-                </div>
-              </section>
-              {book.warnings.length > 0 && (
-                <section className="notice">
-                  <Icon name="info" />
-                  <div>
-                    <strong>这些地方还可以补充读音</strong>
-                    <ul>
-                      {book.warnings.slice(0, 8).map((w) => (
-                        <li key={w}>{w}</li>
-                      ))}
-                    </ul>
-                    {book.warnings.length > 8 && (
-                      <p>另有 {book.warnings.length - 8} 条提示。</p>
-                    )}
-                  </div>
-                </section>
-              )}
-            </>
+            <LibraryPanel
+              state={libraryState}
+              controller={controller}
+              onConnect={() => setModal("connect")}
+              onPractice={() => changePage("practice")}
+              onDemo={() => {
+                void controller.select(null);
+                changePage("practice");
+              }}
+              onLegacyImport={legacyImport}
+            />
           )}
 
-          {page === "reviews" && (
+          {page === "reviews" && available && (
             <>
               <section className="page-heading">
                 <div>
@@ -1155,7 +989,11 @@ function App() {
               <section className="white-card">
                 <div className="section-top">
                   <h2>当前练习册的记录</h2>
-                  <span>只保存在这台设备</span>
+                  <span>
+                    {context === "demo"
+                      ? "示例记录保存在此设备"
+                      : saveLabel(libraryState, controller)}
+                  </span>
                 </div>
                 {book.dialogues.map((d) => (
                   <div className="review-row" key={d.id}>
@@ -1193,8 +1031,14 @@ function App() {
                     disabled={!Object.keys(reviews).length}
                     onClick={() => {
                       try {
-                        localStorage.removeItem(reviewKey(book.source));
-                        setReviews({});
+                        if (context === "demo") {
+                          localStorage.removeItem(reviewKey(demoBook.source));
+                          setDemoReviews({});
+                        } else
+                          controller.updateReviews(
+                            libraryState.selectedId!,
+                            {},
+                          );
                       } catch {
                         setError("无法清除记录，请检查浏览器存储设置。");
                       }
@@ -1207,6 +1051,7 @@ function App() {
             </>
           )}
           {page === "practice" &&
+            available &&
             tags.length > 4 &&
             book.dialogues.length > 4 && (
               <section className="all-scenes white-card">
@@ -1243,218 +1088,111 @@ function App() {
           <span>Kotoba Loop</span>
           <span>听一遍，答一句，再练习。</span>
           <button className="text-button" onClick={() => setModal("template")}>
-            表格格式说明
+            保存与备份说明
           </button>
         </footer>
       </div>
-      <input
-        ref={fileInput}
-        type="file"
-        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        className="visually-hidden"
-        aria-label="选择 Excel 练习文件"
-        onChange={(e) => void onFile(e.target.files?.[0])}
-      />
       <dialog
         ref={dialog}
-        className={`modal ${modal === "template" ? "template-modal" : ""}`}
-        onCancel={(e) => {
-          e.preventDefault();
-          closeModal();
-        }}
-        onClick={(e) => {
-          if (e.target === dialog.current) closeModal();
+        className="modal"
+        onCancel={closeModal}
+        onClick={(event) => {
+          if (event.target === dialog.current) closeModal();
         }}
       >
         <div className="modal-content">
           <button
             className="icon-button modal-close"
+            aria-label="关闭"
             onClick={closeModal}
-            aria-label="关闭对话框"
           >
             <Icon name="close" />
           </button>
-          {modal === "connect" && (
+          <div className="modal-symbol">
+            <Icon name="book" size={32} />
+          </div>
+          {modal === "connect" ? (
             <>
-              <span className="modal-symbol">
-                <Icon name="sheet" size={30} />
-              </span>
-              <div className="eyebrow">BRING YOUR OWN WORDS.</div>
-              <h2>连接你的练习册</h2>
-              <p className="modal-subtitle">内容在你的表格里，练习在这里。</p>
-              {googleConfigured ? (
-                <>
-                  <div className="connect-explanation">
-                    <strong>授权后，选择一份练习表</strong>
-                    <p>
-                      只访问你通过 Google
-                      文件选择器选中的文件。首版仅执行读取，但 Google
-                      的按文件授权本身包含编辑能力。
-                    </p>
-                  </div>
-                  <button
-                    className="button button-primary full-width"
-                    disabled={busy || !googleReady}
-                    onClick={onGoogle}
-                  >
-                    <Icon name="sheet" />
-                    {busy
-                      ? "等待 Google 授权、读取与自动注音…"
-                      : !googleReady
-                        ? "正在准备 Google 连接…"
-                        : "用 Google 选择练习表"}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <div className="connect-explanation">
-                    <strong>Google 直连尚未启用</strong>
-                    <p>
-                      当前版本还没有配置 Google
-                      应用授权。你可以先使用同一份模板，通过 Excel
-                      文件导入开始练习。
-                    </p>
-                  </div>
-                  <ol className="import-steps">
-                    <li>下载模板，上传到自己的 Google Sheet</li>
-                    <li>填写普通日语台词，下载为 Microsoft Excel</li>
-                    <li>导入 .xlsx，校验通过后开始练习</li>
-                  </ol>
-                  <div className="button-row">
-                    <a
-                      className="button button-outline"
-                      href="/kotoba-loop-template.xlsx"
-                      download
-                    >
-                      <Icon name="download" />
-                      下载模板
-                    </a>
-                    <button
-                      className="button button-primary"
-                      disabled={busy}
-                      onClick={() => fileInput.current?.click()}
-                    >
-                      <Icon name="upload" />
-                      {busy ? "正在校验…" : "导入 Excel"}
-                    </button>
-                  </div>
-                </>
+              <div className="eyebrow">YOUR WORDS, YOUR DRIVE.</div>
+              <h2>登录后，资料自动建立。</h2>
+              <p className="modal-subtitle">
+                直接在这里编辑，自动保存到你自己的 Google Drive。
+              </p>
+              <div className="connect-explanation">
+                <strong>无需选择表格，也不用自己建立文件</strong>
+                <p>
+                  APP会在你的Drive里建立私人练习资料。普通日语直接填写，平假名自动生成；先保存本机，再同步云端。
+                </p>
+                <p>只使用APP创建或你明确选定的文件，默认不共享。</p>
+              </div>
+              {!googleConfigured && (
+                <p className="notice">
+                  此部署尚未配置Google连接。你仍可编辑本机练习册并导出备份。
+                </p>
               )}
-              {error && (
-                <div className="modal-error" role="alert">
-                  {error}
+              <button
+                className="button button-primary full-width"
+                disabled={
+                  !googleReady || !googleConfigured || libraryState.connecting
+                }
+                onClick={() => void onGoogle()}
+              >
+                {!googleConfigured
+                  ? "Google连接尚未配置"
+                  : !googleReady
+                    ? "正在准备Google连接…"
+                    : "登录 Google，自动建立个人资料"}
+              </button>
+              {error && !googleReady && (
+                <div role="status" className="field-error">
+                  <p>{error}</p>
+                  <button
+                    className="text-button"
+                    onClick={() => {
+                      setError("");
+                      setGoogleRetry((value) => value + 1);
+                    }}
+                  >
+                    重新准备 Google 连接
+                  </button>
                 </div>
               )}
               <button
-                className="text-button connect-help"
+                className="text-button"
                 onClick={() => {
-                  setModal("template");
+                  closeModal();
+                  changePage("materials");
                 }}
               >
-                先看看表格应该怎么填
-                <Icon name="arrow" size={16} />
+                先在本机建立练习册 <Icon name="arrow" size={16} />
               </button>
-              <p className="privacy-note">
-                文件导入在浏览器内处理，不上传到运营方服务器。
-              </p>
             </>
-          )}
-          {modal === "template" && (
+          ) : (
             <>
-              <div className="eyebrow">ONE TEMPLATE. YOUR CONVERSATIONS.</div>
-              <h2>练习表怎么填写？</h2>
-              <p className="modal-subtitle">
-                一个 Google Sheet，三个固定名称的工作表。
-              </p>
-              <div className="template-tabs">
-                {(["Config", "Dialogues", "Turns"] as const).map((name) => (
-                  <button
-                    key={name}
-                    className={templateTab === name ? "selected" : ""}
-                    onClick={() => setTemplateTab(name)}
-                  >
-                    {name}
-                  </button>
-                ))}
-              </div>
-              <p className="template-description">
-                {
-                  {
-                    Config: "保持格式版本为 2、默认语言为 ja-JP 即可。",
-                    Dialogues:
-                      "每行是一段对话场景。场景 ID 保持唯一，台词用它关联。",
-                    Turns:
-                      "每行是一句台词。partner 由 APP 朗读，user 留给你回答。",
-                  }[templateTab]
-                }
-              </p>
-              <div className="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      {demoWorkbook[templateTab][0].map((header, i) => (
-                        <th key={i}>{String(header)}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {demoWorkbook[templateTab]
-                      .slice(1, templateTab === "Turns" ? 5 : 4)
-                      .map((row, i) => (
-                        <tr key={i}>
-                          {row.map((value, j) => (
-                            <td key={j}>{String(value)}</td>
-                          ))}
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="template-rules">
-                <strong>直接填写普通日语即可</strong>
-                <code>開発の経験があります。</code>
+              <h2>保存与备份说明</h2>
+              <div className="connect-explanation">
                 <p>
-                  text_ruby 列直接写普通日语，APP
-                  会自动在汉字上方补充平假名。无需逐个标注；也可以切换为只看平假名。
+                  编辑后先保存到本机。停止输入5秒后合并同步，自动同步至少间隔30秒，也可以点击立即同步。
                 </p>
                 <p>
-                  姓名等特殊读音可选填校正，例如 {"{日本橋|にっぽんばし}"}
-                  。手动读音优先于自动生成。
+                  只有云端确认后才显示已同步。断网或授权过期时修改仍保留本机，重新连接后继续。
                 </p>
                 <p>
-                  第一行必须是表头，列顺序可以调整。turn_order
-                  在同一场景内不能重复，dialogue_id 必须对应已有场景。
+                  两台设备同时修改时保留双方版本，请在练习册页面选择或另存。清理浏览器前请确认已同步，或导出备份。
+                </p>
+                <p>
+                  云端仅保留最近3个普通成功版本，冲突分支先保留；已删除练习册在APP回收站保留30天。
                 </p>
               </div>
-              <div className="button-row">
-                <a
-                  className="button button-primary"
-                  href="/kotoba-loop-template.xlsx"
-                  download
-                >
-                  <Icon name="download" />
-                  下载完整模板
-                </a>
-                {templateUrl && (
-                  <a
-                    className="button button-outline"
-                    href={templateUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <Icon name="sheet" />
-                    打开 Google 模板
-                  </a>
-                )}
-                <button
-                  className="button button-outline"
-                  disabled={busy}
-                  onClick={() => fileInput.current?.click()}
-                >
-                  <Icon name="upload" />
-                  导入填写好的文件
-                </button>
-              </div>
+              <button
+                className="button button-primary"
+                onClick={() => {
+                  closeModal();
+                  changePage("materials");
+                }}
+              >
+                管理练习册与备份
+              </button>
             </>
           )}
         </div>

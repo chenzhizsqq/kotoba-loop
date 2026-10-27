@@ -27,7 +27,11 @@ export type PracticeBook = {
   language: string;
   dialogues: Dialogue[];
   warnings: string[];
-  source: { kind: "demo" | "file" | "google"; name: string; id?: string };
+  source: {
+    kind: "demo" | "file" | "google" | "library";
+    name: string;
+    id?: string;
+  };
 };
 export type ReviewMark = "again" | "done";
 export type ReviewRecord = { mark: ReviewMark; updatedAt: string };

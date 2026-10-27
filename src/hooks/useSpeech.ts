@@ -14,7 +14,7 @@ export function useSpeech() {
       setVoices(
         window.speechSynthesis
           .getVoices()
-          .filter((v) => /^ja(?:-|_)/i.test(v.lang)),
+          .filter((v) => /^ja(?:-|_)/i.test(v.lang) && v.localService),
       );
     sync();
     window.speechSynthesis.addEventListener("voiceschanged", sync);
@@ -40,15 +40,15 @@ export function useSpeech() {
       }
       const available = window.speechSynthesis
         .getVoices()
-        .filter((v) => /^ja(?:-|_)/i.test(v.lang));
+        .filter((v) => /^ja(?:-|_)/i.test(v.lang) && v.localService);
       if (!available.length) {
         setError(
-          "设备尚未提供日语语音。请在系统语音设置中添加日语，或换一台设备再试。你仍可以看稿练习。",
+          "设备尚未提供本地日语音色。请在系统语音设置中下载日语语音，或换一台设备再试。你仍可以看稿练习。",
         );
         return;
       }
       const current = generation.current;
-      const voice = available.find((v) => v.localService) ?? available[0];
+      const voice = available[0];
       // Small utterances avoid long-text limits, while cancellation guards late events.
       const chunks = text.match(
         /[^。！？!?\n]+[。！？!?\n]?|[。！？!?\n]/g,
