@@ -211,6 +211,9 @@ function App() {
     setFilter("全部");
     setBusy(true);
     setError("");
+    // Google Picker mounts under body and cannot receive input behind a native modal.
+    dialog.current?.close();
+    setModal(null);
     try {
       const nextBook = await connectGoogle(abort.current.signal);
       if (operation.current !== op) {
@@ -222,6 +225,7 @@ function App() {
       if (operation.current === op && (e as Error).name !== "AbortError") {
         disconnectGoogle();
         setError((e as Error).message);
+        setModal("connect");
       }
     } finally {
       if (operation.current === op) setBusy(false);

@@ -91,7 +91,7 @@ npm run preview
 
 使用 `drive.file` 按文件授权，不请求整个Drive或所有表格的访问权限。该scope本身包含编辑能力，但第一版适配器仅发送GET请求读取素材。只粘贴一个私有表链接不等于授权。切换连接时先清掉旧素材，未授权时使用虚构示例。
 
-Google直连尚未完成实际OAuth授权验证，需要真实Cloud项目配置后，用至少两个测试账户验证权限隔离、取消授权、过期和刷新。不要将未配置的状态当作已上线功能。
+2026-10-27 已在本机测试环境完成单账号真实 OAuth 授权、Picker 选表、读取三个工作表及刷新验证。连接时会关闭应用自己的原生弹窗，让 Google Picker 正常接收输入；连接失败时重新打开说明与错误提示。凭据仅保存在本机忽略的 `.env.local`，其他部署仍须自行配置。双账户权限隔离、取消授权和授权过期还需进一步验证；当前仍是测试应用，尚未公开发布。
 
 官方参考：[Google Picker](https://developers.google.com/workspace/drive/picker/guides/web-picker-sample)、[浏览器OAuth](https://developers.google.com/identity/oauth2/web/guides/use-token-model)、[Sheets范围读取](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/batchGet)。
 
