@@ -13,9 +13,11 @@ import {
 import { loadReviews, reviewKey, saveReview } from "./lib/reviews";
 import { useSpeech } from "./hooks/useSpeech";
 import { Icon } from "./components/Icon";
-import RubyText from "./components/RubyText";
+import RubyText, { type ReadingMode } from "./components/RubyText";
+import JapaneseReading from "./components/JapaneseReading";
+import { annotateBook } from "./lib/japanese";
 
-type Page = "practice" | "materials" | "reviews";
+type Page = "practice" | "reading" | "materials" | "reviews";
 type Modal = "connect" | "template" | null;
 
 function App() {
@@ -25,7 +27,9 @@ function App() {
   const [mode, setMode] = useState<"practice" | "prepare">("practice");
   const [index, setIndex] = useState(0);
   const [finished, setFinished] = useState(false);
-  const [furigana, setFurigana] = useState(true);
+  const [readingMode, setReadingMode] = useState<ReadingMode>("ruby");
+  const [readingState, setReadingState] = useState("loading");
+  const [readingRetry, setReadingRetry] = useState(0);
   const [reveal, setReveal] = useState(false);
   const [showAnswer, setShowAnswer] = useState(true);
   const [translation, setTranslation] = useState(false);
@@ -75,6 +79,28 @@ function App() {
         ? "Excel 已导入"
         : "示例练习册";
   const tags = ["全部", ...new Set(book.dialogues.flatMap((d) => d.tags))];
+
+  useEffect(() => {
+    if (book !== demoBook) {
+      setReadingState("ready");
+      return;
+    }
+    let active = true;
+    setReadingState("loading");
+    annotateBook(demoBook)
+      .then((next) => {
+        if (active) {
+          setBook(next);
+          setReadingState("ready");
+        }
+      })
+      .catch(() => {
+        if (active) setReadingState("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [book, readingRetry]);
 
   useEffect(() => {
     if (modal) dialog.current?.showModal();
@@ -186,7 +212,7 @@ function App() {
     setBusy(true);
     setError("");
     try {
-      const nextBook = await importExcel(file);
+      const nextBook = await annotateBook(await importExcel(file));
       if (operation.current !== op) return;
       disconnectGoogle();
       loadBook(nextBook);
@@ -215,7 +241,9 @@ function App() {
     dialog.current?.close();
     setModal(null);
     try {
-      const nextBook = await connectGoogle(abort.current.signal);
+      const nextBook = await annotateBook(
+        await connectGoogle(abort.current.signal),
+      );
       if (operation.current !== op) {
         disconnectGoogle();
         return;
@@ -240,9 +268,8 @@ function App() {
     abort.current?.abort();
     abort.current = new AbortController();
     try {
-      const nextBook = await readGoogleSheet(
-        book.source.id,
-        abort.current.signal,
+      const nextBook = await annotateBook(
+        await readGoogleSheet(book.source.id, abort.current.signal),
       );
       if (op === operation.current) loadBook(nextBook);
     } catch (e) {
@@ -310,6 +337,15 @@ function App() {
             <span className="nav-dot" />
           </button>
           <button
+            className={page === "reading" ? "nav-item active" : "nav-item"}
+            onClick={() => changePage("reading")}
+          >
+            <span className="nav-kana" aria-hidden="true">
+              あ
+            </span>
+            日语自动注音
+          </button>
+          <button
             className={page === "materials" ? "nav-item active" : "nav-item"}
             onClick={() => changePage("materials")}
           >
@@ -366,6 +402,7 @@ function App() {
               {
                 {
                   practice: "对话练习",
+                  reading: "日语自动注音",
                   materials: "练习资料",
                   reviews: "复习记录",
                 }[page]
@@ -390,6 +427,25 @@ function App() {
           </div>
         </header>
         <main>
+          {page === "reading" && <JapaneseReading />}
+          {page === "practice" && readingState !== "ready" && (
+            <div className="notice" role="status">
+              <Icon name="info" />
+              <p>
+                {readingState === "loading"
+                  ? "正在自动补充平假名…首次使用需加载约 17MB 的日语词典。"
+                  : "自动注音词典未能加载，当前显示原文。请重试。"}
+              </p>
+              {readingState === "error" && (
+                <button
+                  className="button button-outline small"
+                  onClick={() => setReadingRetry((value) => value + 1)}
+                >
+                  重试自动注音
+                </button>
+              )}
+            </div>
+          )}
           {error && (
             <div className="notice notice-error" role="alert">
               <Icon name="info" />
@@ -495,16 +551,20 @@ function App() {
                         准备台词
                       </button>
                     </div>
-                    <button
-                      className={`furigana-toggle ${furigana ? "on" : ""}`}
-                      aria-pressed={furigana}
-                      onClick={() => setFurigana((v) => !v)}
-                    >
-                      <span className="kana-icon">あ</span>平假名
-                      <span className="switch">
-                        <i />
-                      </span>
-                    </button>
+                    <label className="reading-mode">
+                      <span>日语显示</span>
+                      <select
+                        aria-label="日语显示方式"
+                        value={readingMode}
+                        onChange={(event) =>
+                          setReadingMode(event.target.value as ReadingMode)
+                        }
+                      >
+                        <option value="ruby">汉字＋平假名</option>
+                        <option value="hiragana">只看平假名</option>
+                        <option value="original">只看原文</option>
+                      </select>
+                    </label>
                   </div>
                   {mode === "practice" ? (
                     <div className="conversation">
@@ -587,7 +647,7 @@ function App() {
                                 {reveal ? (
                                   <RubyText
                                     tokens={partner.tokens}
-                                    show={furigana}
+                                    mode={readingMode}
                                   />
                                 ) : (
                                   <div className="listening-placeholder">
@@ -641,7 +701,7 @@ function App() {
                                 {showAnswer ? (
                                   <RubyText
                                     tokens={answer.tokens}
-                                    show={furigana}
+                                    mode={readingMode}
                                   />
                                 ) : (
                                   <p className="answer-hidden">
@@ -774,7 +834,7 @@ function App() {
                   ) : (
                     <div className="transcript">
                       <p className="transcript-intro">
-                        先把台词读顺，再进入听答练习。注音可以在自己的表格中修改。
+                        平假名已自动补充。先把台词读顺，再进入听答练习。
                       </p>
                       {dialogue.turns.map((turn, i) => (
                         <article
@@ -796,7 +856,7 @@ function App() {
                             </button>
                           </div>
                           <p className="japanese-text">
-                            <RubyText tokens={turn.tokens} show={furigana} />
+                            <RubyText tokens={turn.tokens} mode={readingMode} />
                           </p>
                           {turn.translation && (
                             <p className="translation">{turn.translation}</p>
@@ -905,9 +965,9 @@ function App() {
                   <span className="card-overline">从一张表格开始</span>
                   <h2>把 Google Sheet 变成练习册。</h2>
                   <p>
-                    每位用户维护自己的表格。按照模板填写场景、双方台词和平假名，
+                    每位用户维护自己的表格。按照模板填写场景和普通日语台词，
                     <br className="desktop-break" />
-                    APP 负责朗读和练习，资料仍由你自己保管。
+                    APP 自动补充平假名，负责朗读和练习，资料仍由你自己保管。
                   </p>
                   <div className="button-row">
                     <button
@@ -955,11 +1015,11 @@ function App() {
                   <div className="schema-row">
                     <span className="schema-number">03</span>
                     <code>Turns</code>
-                    <span>双方台词、顺序与平假名注音</span>
+                    <span>双方的普通日语台词与顺序</span>
                   </div>
                   <div className="annotation-example">
-                    <strong>注音这样写</strong>
-                    <code>{"{経験|けいけん}があります。"}</code>
+                    <strong>直接写普通日语，自动补充读音</strong>
+                    <code>経験があります。</code>
                     <span className="annotation-arrow">显示为</span>
                     <p className="japanese-text">
                       <RubyText
@@ -992,7 +1052,7 @@ function App() {
                     onClick={() => fileInput.current?.click()}
                   >
                     <Icon name="upload" />
-                    {busy ? "正在校验表格…" : "导入 Excel 文件"}
+                    {busy ? "正在读取并自动注音…" : "导入 Excel 文件"}
                   </button>
                   <small>支持 .xlsx，最大 5MB。文件在浏览器内处理。</small>
                   {templateUrl && (
@@ -1239,7 +1299,7 @@ function App() {
                   >
                     <Icon name="sheet" />
                     {busy
-                      ? "等待 Google 授权与表格校验…"
+                      ? "等待 Google 授权、读取与自动注音…"
                       : !googleReady
                         ? "正在准备 Google 连接…"
                         : "用 Google 选择练习表"}
@@ -1257,7 +1317,7 @@ function App() {
                   </div>
                   <ol className="import-steps">
                     <li>下载模板，上传到自己的 Google Sheet</li>
-                    <li>填写台词和注音，下载为 Microsoft Excel</li>
+                    <li>填写普通日语台词，下载为 Microsoft Excel</li>
                     <li>导入 .xlsx，校验通过后开始练习</li>
                   </ol>
                   <div className="button-row">
@@ -1351,10 +1411,15 @@ function App() {
                 </table>
               </div>
               <div className="template-rules">
-                <strong>平假名写法</strong>
-                <code>{"{開発|かいはつ}の{経験|けいけん}があります。"}</code>
+                <strong>直接填写普通日语即可</strong>
+                <code>開発の経験があります。</code>
                 <p>
-                  用半角大括号和竖线，左边填原文，右边填平假名。网页会把读音显示在汉字上方。未标注的汉字会给出补充提示。
+                  text_ruby 列直接写普通日语，APP
+                  会自动在汉字上方补充平假名。无需逐个标注；也可以切换为只看平假名。
+                </p>
+                <p>
+                  姓名等特殊读音可选填校正，例如 {"{日本橋|にっぽんばし}"}
+                  。手动读音优先于自动生成。
                 </p>
                 <p>
                   第一行必须是表头，列顺序可以调整。turn_order

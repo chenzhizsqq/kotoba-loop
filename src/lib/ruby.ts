@@ -16,7 +16,7 @@ export function parseRuby(source: string): {
   const flush = () => {
     if (!buffer) return;
     tokens.push({ text: buffer });
-    if (/\p{Script=Han}/u.test(buffer)) missingReading = true;
+    if (/[\p{Script=Han}々〆]/u.test(buffer)) missingReading = true;
     buffer = "";
   };
   while (cursor < source.length) {

@@ -9,3 +9,4 @@ outputs/
 coverage/
 *.log
 *.tsbuildinfo
+public/japanese-dict/

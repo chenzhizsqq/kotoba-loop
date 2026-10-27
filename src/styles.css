@@ -2164,3 +2164,166 @@ td:nth-child(5) {
     padding: 8px 0;
   }
 }
+
+.nav-kana {
+  width: 20px;
+  text-align: center;
+  font-size: 20px;
+  line-height: 1;
+}
+.reading-mode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #506447;
+  font-size: 12px;
+}
+.reading-mode select {
+  min-width: 150px;
+  padding: 9px 11px;
+  border: 1px solid #d7ddcf;
+  border-radius: 7px;
+  background: #fff;
+  color: #344a32;
+  font: inherit;
+}
+.reading-input-card,
+.reading-result-card {
+  background: #fffefa;
+  border: 1px solid #dce0d5;
+  border-radius: 12px;
+  padding: 26px;
+}
+.reading-input-card label {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 14px;
+  color: #344a32;
+}
+.reading-input-card textarea {
+  width: 100%;
+  min-height: 145px;
+  resize: vertical;
+  border: 1px solid #cbd3c0;
+  border-radius: 8px;
+  padding: 16px;
+  background: #fff;
+  color: #293b2c;
+  font:
+    21px/1.8 "Hiragino Mincho ProN",
+    "Yu Mincho",
+    serif;
+}
+.reading-input-card textarea:focus {
+  outline: 2px solid #8ca577;
+  outline-offset: 2px;
+}
+.reading-input-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  margin-top: 10px;
+  color: #65715b;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.reading-input-footer > span:last-child {
+  white-space: nowrap;
+}
+.reading-results {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px;
+  margin-top: 22px;
+}
+.reading-result-card {
+  min-width: 0;
+}
+.reading-result-card h2 {
+  font-size: 15px;
+  margin: 0;
+  color: #506447;
+  font-weight: 600;
+}
+.reading-result-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+.reading-japanese {
+  font:
+    25px/2.8 "Hiragino Mincho ProN",
+    "Yu Mincho",
+    serif;
+  color: #2f4233;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-top: 22px;
+  min-height: 145px;
+}
+.reading-japanese rt {
+  font-size: 0.48em;
+}
+.reading-placeholder {
+  font:
+    14px/1.8 Arial,
+    sans-serif;
+  color: #65715b;
+}
+.reading-footnote {
+  color: #65715b;
+  font-size: 12px;
+  line-height: 1.9;
+  max-width: 900px;
+  margin-top: 22px;
+}
+@media (max-width: 480px) {
+  .nav-item > svg,
+  .nav-item .nav-kana,
+  .nav-item .nav-count {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .sidebar nav {
+    gap: 0;
+  }
+  .nav-item {
+    gap: 3px;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  .nav-kana {
+    font-size: 16px;
+    width: 16px;
+  }
+  .practice-panel-header {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .reading-mode {
+    margin-left: auto;
+  }
+  .reading-mode select {
+    min-width: 140px;
+  }
+  .reading-results {
+    grid-template-columns: 1fr;
+    gap: 15px;
+  }
+  .reading-input-card,
+  .reading-result-card {
+    padding: 18px;
+  }
+  .reading-input-card textarea {
+    font-size: 19px;
+  }
+  .reading-input-footer {
+    font-size: 11px;
+  }
+  .reading-japanese {
+    font-size: 22px;
+  }
+}

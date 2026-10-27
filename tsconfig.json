@@ -11,7 +11,7 @@
     "isolatedModules": true,
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
-    "types": ["vite/client", "google.picker", "google.accounts", "gapi"]
+    "types": ["vite/client", "google.picker", "google.accounts", "gapi", "node"]
   },
   "include": ["src", "vite.config.ts"]
 }

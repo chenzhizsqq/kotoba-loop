@@ -154,8 +154,6 @@ export function parseWorkbook(
     try {
       const annotated = text(v.text_ruby);
       const ruby = parseRuby(annotated);
-      if (ruby.missingReading)
-        warnings.push(`${prefix}：有汉字尚未注音，可以在表格里补充读音`);
       if (parent && (role === "partner" || role === "user")) {
         const turn: Turn = {
           id,
