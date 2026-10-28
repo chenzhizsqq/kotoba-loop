@@ -53,12 +53,17 @@ export function saveLabel(state: LibraryState, controller: LibraryController) {
       ? "已记住账号，云盘尚未连接"
       : "本机缓存，可连接 Google 同步";
 }
-export function googleConnectionLabel(state: LibraryState) {
-  if (!state.ready) return "正在读取账号…";
-  if (state.restoring) return "正在恢复连接…";
-  if (state.connecting) return "正在连接 Google…";
-  if (state.connected) return "Google 已连接";
-  return state.account ? "继续连接 Google" : "登录 Google";
+export function compactSaveLabel(
+  state: LibraryState,
+  controller: LibraryController,
+) {
+  if (!state.ready) return "正在准备…";
+  if (state.error || state.warning || controller.conflicts().length)
+    return "需要处理";
+  if (state.saving) return "保存中…";
+  if (state.syncing) return "同步中…";
+  if (!state.connected) return "已保存到本机";
+  return state.records.some(dirty) ? "已保存，待同步" : "已保存";
 }
 
 function TurnEditor({
@@ -315,6 +320,8 @@ export default function LibraryPanel({
   onPractice,
   onDemo,
   onLegacyImport,
+  view = "editor",
+  onMaterials,
 }: {
   state: LibraryState;
   controller: LibraryController;
@@ -322,7 +329,10 @@ export default function LibraryPanel({
   onPractice: () => void;
   onDemo: () => void;
   onLegacyImport: () => Promise<void>;
+  view?: "editor" | "settings";
+  onMaterials: () => void;
 }) {
+  const settings = view === "settings";
   const [error, setError] = useState(""),
     [working, setWorking] = useState(false),
     [trash, setTrash] = useState(false),
@@ -349,6 +359,7 @@ export default function LibraryPanel({
     setPreview(null);
     setError("");
   }, [state.owner, state.selectedId]);
+  useEffect(() => setError(""), [view]);
   async function run(action: () => Promise<unknown>) {
     setWorking(true);
     setError("");
@@ -459,92 +470,106 @@ export default function LibraryPanel({
     <>
       <section className="page-heading">
         <div>
-          <div className="eyebrow">YOUR WORDS, YOUR SPACE.</div>
+          <div className="eyebrow">
+            {settings ? "YOUR SPACE, YOUR WAY." : "YOUR WORDS, YOUR SPACE."}
+          </div>
           <h1>
-            你的练习册<span className="heading-dot">。</span>
+            {settings ? "设置" : "你的练习册"}
+            <span className="heading-dot">。</span>
           </h1>
           <p>
-            直接写下想说的日语，读音自动出现。资料先存本机，再同步到你自己的
-            Google Drive。
+            {settings
+              ? "管理账号、自动保存和资料备份。"
+              : "写下想说的日语，平假名自动出现。"}
           </p>
         </div>
-        <button
-          className="button button-primary"
-          disabled={!state.ready || working}
-          onClick={() => void run(() => controller.createBook())}
-        >
-          ＋ 新建练习册
-        </button>
+        {settings ? (
+          <button className="button button-outline" onClick={onMaterials}>
+            返回练习资料
+          </button>
+        ) : (
+          <button
+            className="button button-primary"
+            disabled={!state.ready || working}
+            onClick={() => void run(() => controller.createBook())}
+          >
+            ＋ 新建练习册
+          </button>
+        )}
       </section>
-      <section className="library-account white-card">
-        <div>
-          <strong>
-            {state.account
-              ? state.account.email || state.account.name
-              : "先从本机开始，也可以连接 Google"}
-          </strong>
-          <p role="status">
-            {state.connecting
-              ? state.restoring
-                ? "正在恢复你的 Google Drive 连接…"
-                : "正在连接你的 Google 账号…"
-              : saveLabel(state, controller)}
-          </p>
-          <small>
-            {state.account
-              ? state.connected
-                ? "已连接你的私人 Drive，APP 自动保存资料。"
-                : "已记住你的账号，本机资料可继续使用。点击继续连接即可同步。"
-              : "无需填写表格。连接后会自动建立你的个人资料。"}
-          </small>
-          {state.records.some((r) => r.lastSyncedAt) && (
-            <p className="muted-text">
-              上次同步：
-              {new Date(
-                state.records.reduce(
-                  (latest, r) =>
-                    Math.max(
-                      latest,
-                      r.lastSyncedAt ? Date.parse(r.lastSyncedAt) : 0,
-                    ),
-                  0,
-                ),
-              ).toLocaleString()}
+      {settings && (
+        <section className="library-account white-card">
+          <div>
+            <strong>
+              {state.account
+                ? state.account.email || state.account.name
+                : "先从本机开始，也可以连接 Google"}
+            </strong>
+            <p role="status">
+              {state.connecting
+                ? state.restoring
+                  ? "正在恢复你的 Google Drive 连接…"
+                  : "正在连接你的 Google 账号…"
+                : saveLabel(state, controller)}
             </p>
-          )}
-        </div>
-        <div className="button-row">
-          {state.connected ? (
-            <>
+            <small>
+              {state.account
+                ? state.connected
+                  ? "修改会自动同步到你的 Google 云盘。"
+                  : "已记住你的账号，本机资料可继续使用。点击继续连接即可同步。"
+                : "无需填写表格。连接后会自动建立你的个人资料。"}
+            </small>
+            {state.records.some((r) => r.lastSyncedAt) && (
+              <p className="muted-text">
+                上次同步：
+                {new Date(
+                  state.records.reduce(
+                    (latest, r) =>
+                      Math.max(
+                        latest,
+                        r.lastSyncedAt ? Date.parse(r.lastSyncedAt) : 0,
+                      ),
+                    0,
+                  ),
+                ).toLocaleString()}
+              </p>
+            )}
+          </div>
+          <div className="button-row">
+            {state.connected ? (
+              <>
+                <button
+                  className="button button-outline small"
+                  disabled={state.syncing || working}
+                  onClick={() => void run(() => controller.sync(true))}
+                >
+                  <Icon name="refresh" size={16} />
+                  立即同步
+                </button>
+                <a
+                  className="text-button"
+                  href="https://drive.google.com/drive/my-drive"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  查看我的云盘
+                </a>
+              </>
+            ) : (
               <button
-                className="button button-outline small"
-                disabled={state.syncing || working}
-                onClick={() => void run(() => controller.sync(true))}
+                className="button button-primary small"
+                disabled={!state.ready || state.connecting}
+                onClick={onConnect}
               >
-                <Icon name="refresh" size={16} />
-                立即同步
+                {state.account
+                  ? "继续连接 Google 并同步"
+                  : "登录 Google 并同步"}
               </button>
-              <a
-                className="text-button"
-                href="https://drive.google.com/drive/my-drive"
-                target="_blank"
-                rel="noreferrer"
-              >
-                查看我的云盘
-              </a>
-            </>
-          ) : (
-            <button
-              className="button button-primary small"
-              disabled={!state.ready || state.connecting}
-              onClick={onConnect}
-            >
-              {state.account ? "继续连接 Google 并同步" : "登录 Google 并同步"}
-            </button>
-          )}
-        </div>
-      </section>
-      {state.guestDrafts.length > 0 && (
+            )}
+          </div>
+        </section>
+      )}
+      {settings && state.guestDrafts.length > 0 && (
         <section className="notice">
           <div>
             <strong>
@@ -568,7 +593,7 @@ export default function LibraryPanel({
           </div>
         </section>
       )}
-      {(error || state.error) && (
+      {(error || (settings && state.error)) && (
         <section className="notice notice-error" role="alert">
           <div>
             <strong>操作尚未完成</strong>
@@ -599,493 +624,525 @@ export default function LibraryPanel({
           </div>
         </section>
       )}
-      {state.warning && (
+      {settings && state.warning && (
         <p className="notice" role="status">
           {state.warning}
         </p>
       )}
-      {conflicts.map((conflict) => (
-        <section
-          className="conflict-card white-card"
-          key={`${conflict.kind}:${conflict.id}`}
-        >
-          <strong>
-            {conflict.kind === "book"
-              ? (controller.summaries().find((b) => b.id === conflict.id)
-                  ?.title ?? "练习册")
-              : conflict.kind === "progress"
-                ? "复习进度"
-                : "个人设置"}
-            ：{conflict.missing ? "云端文件已缺失" : "有不同版本，需要你选择"}
-          </strong>
-          <p>你的修改仍然保留。选择后会建立一个新版本，其他分支先保留。</p>
-          <div className="button-row">
-            {controller.getRecord(conflict.kind, conflict.id) &&
-              !conflict.missing && (
+      {settings &&
+        conflicts.map((conflict) => (
+          <section
+            className="conflict-card white-card"
+            key={`${conflict.kind}:${conflict.id}`}
+          >
+            <strong>
+              {conflict.kind === "book"
+                ? (controller.summaries().find((b) => b.id === conflict.id)
+                    ?.title ?? "练习册")
+                : conflict.kind === "progress"
+                  ? "复习进度"
+                  : "个人设置"}
+              ：{conflict.missing ? "云端文件已缺失" : "有不同版本，需要你选择"}
+            </strong>
+            <p>你的修改仍然保留。选择后会建立一个新版本，其他分支先保留。</p>
+            <div className="button-row">
+              {controller.getRecord(conflict.kind, conflict.id) &&
+                !conflict.missing && (
+                  <button
+                    className="button button-outline small"
+                    onClick={() =>
+                      void run(() =>
+                        controller.resolve(conflict.kind, conflict.id, "local"),
+                      )
+                    }
+                  >
+                    保留本机版本
+                  </button>
+                )}
+              {conflict.versions.map((version, i) => (
                 <button
                   className="button button-outline small"
+                  key={version.versionId}
                   onClick={() =>
                     void run(() =>
-                      controller.resolve(conflict.kind, conflict.id, "local"),
+                      controller.resolve(conflict.kind, conflict.id, version),
                     )
                   }
                 >
-                  保留本机版本
+                  使用云端版本 {i + 1} ·{" "}
+                  {new Date(version.updatedAt).toLocaleString()}
+                </button>
+              ))}
+              {conflict.kind === "book" && controller.getBook(conflict.id) && (
+                <button
+                  className="text-button"
+                  onClick={() =>
+                    void run(() => controller.forkConflict(conflict.id))
+                  }
+                >
+                  本机内容另存副本
                 </button>
               )}
-            {conflict.versions.map((version, i) => (
-              <button
-                className="button button-outline small"
-                key={version.versionId}
-                onClick={() =>
-                  void run(() =>
-                    controller.resolve(conflict.kind, conflict.id, version),
-                  )
-                }
-              >
-                使用云端版本 {i + 1} ·{" "}
-                {new Date(version.updatedAt).toLocaleString()}
+            </div>
+          </section>
+        ))}
+      {!settings && (
+        <div className="library-layout">
+          <aside className="library-list white-card">
+            <div className="section-top">
+              <h2>{trash ? "回收站" : "我的练习册"}</h2>
+              <button className="text-button" onClick={() => setTrash(!trash)}>
+                {trash ? "返回" : "回收站"}
               </button>
-            ))}
-            {conflict.kind === "book" && controller.getBook(conflict.id) && (
+            </div>
+            {summaries
+              .filter((s) => Boolean(s.deletedAt) === trash)
+              .map((s) => (
+                <button
+                  className={`library-book ${state.selectedId === s.id ? "selected" : ""}`}
+                  key={s.id}
+                  onClick={() => void controller.select(s.id)}
+                >
+                  <strong>{s.title}</strong>
+                  <small>
+                    {s.sceneCount} 个场景 · {s.turnCount} 句
+                    {s.deletedAt
+                      ? ` · ${Math.max(0, 30 - Math.floor((Date.now() - Date.parse(s.deletedAt)) / 86400000))}天内可恢复`
+                      : ""}
+                  </small>
+                </button>
+              ))}
+            {!summaries.filter((s) => Boolean(s.deletedAt) === trash)
+              .length && (
+              <p className="editor-help">
+                {trash
+                  ? "回收站目前是空的。"
+                  : "还没有练习册。点击新建，或复制示例开始。"}
+              </p>
+            )}
+            {!trash && (
+              <>
+                <button
+                  className="text-button"
+                  onClick={() =>
+                    void run(() =>
+                      controller.createBook(fromPractice(demoBook)),
+                    )
+                  }
+                >
+                  复制示例到我的练习册
+                </button>
+                <button className="text-button muted" onClick={onDemo}>
+                  只体验示例
+                </button>
+              </>
+            )}
+            {trash && (
               <button
-                className="text-button"
-                onClick={() =>
-                  void run(() => controller.forkConflict(conflict.id))
-                }
+                className="text-button danger-text"
+                disabled={!state.connected}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "只清理已删除满30天、没有待同步修改或冲突的练习册。文件将移入Google Drive回收站，APP不再提供恢复。确定继续？",
+                    )
+                  )
+                    void run(() => controller.purgeExpired());
+                }}
               >
-                本机内容另存副本
+                清理已过期资料
               </button>
             )}
-          </div>
-        </section>
-      ))}
-      <div className="library-layout">
-        <aside className="library-list white-card">
-          <div className="section-top">
-            <h2>{trash ? "回收站" : "我的练习册"}</h2>
-            <button className="text-button" onClick={() => setTrash(!trash)}>
-              {trash ? "返回" : "回收站"}
-            </button>
-          </div>
-          {summaries
-            .filter((s) => Boolean(s.deletedAt) === trash)
-            .map((s) => (
-              <button
-                className={`library-book ${state.selectedId === s.id ? "selected" : ""}`}
-                key={s.id}
-                onClick={() => void controller.select(s.id)}
-              >
-                <strong>{s.title}</strong>
-                <small>
-                  {s.sceneCount} 个场景 · {s.turnCount} 句
-                  {s.deletedAt
-                    ? ` · ${Math.max(0, 30 - Math.floor((Date.now() - Date.parse(s.deletedAt)) / 86400000))}天内可恢复`
-                    : ""}
-                </small>
-              </button>
-            ))}
-          {!summaries.filter((s) => Boolean(s.deletedAt) === trash).length && (
-            <p className="editor-help">
-              {trash
-                ? "回收站目前是空的。"
-                : "还没有练习册。点击新建，或复制示例开始。"}
-            </p>
-          )}
-          {!trash && (
-            <>
-              <button
-                className="text-button"
-                onClick={() =>
-                  void run(() => controller.createBook(fromPractice(demoBook)))
-                }
-              >
-                复制示例到我的练习册
-              </button>
-              <button className="text-button muted" onClick={onDemo}>
-                只体验示例
-              </button>
-            </>
-          )}
-          {trash && (
-            <button
-              className="text-button danger-text"
-              disabled={!state.connected}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    "只清理已删除满30天、没有待同步修改或冲突的练习册。文件将移入Google Drive回收站，APP不再提供恢复。确定继续？",
-                  )
-                )
-                  void run(() => controller.purgeExpired());
-              }}
-            >
-              清理已过期资料
-            </button>
-          )}
-        </aside>
-        <section className="book-editor white-card">
-          {!book ? (
-            <div className="library-empty">
-              <Icon name="book" size={36} />
-              <h2>
-                {state.selectedId ? "正在读取练习册" : "建立自己的第一本练习册"}
-              </h2>
-              <p>
-                {state.selectedId
-                  ? "未缓存的正文需要连接Google后读取。"
-                  : "写下问题和回答，APP会自动补上平假名。"}
-              </p>
-              <button
-                className="button button-primary"
-                onClick={() => void run(() => controller.createBook())}
-              >
-                新建练习册
-              </button>
-            </div>
-          ) : book.deletedAt ? (
-            <div className="library-empty">
-              <h2>{book.title} 已移入回收站</h2>
-              <p>恢复后可以继续编辑与练习。</p>
-              <button
-                className="button button-primary"
-                onClick={() =>
-                  void run(() => controller.setDeleted(book.id, false))
-                }
-              >
-                恢复练习册
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="book-editor-title">
-                <label>
-                  练习册名称
-                  <input
-                    aria-label="练习册名称"
-                    value={book.title}
-                    maxLength={100}
-                    onChange={(e) => edit({ ...book, title: e.target.value })}
-                  />
-                </label>
-                <button className="button button-primary" onClick={onPractice}>
-                  <Icon name="play" size={16} />
-                  开始练习
+          </aside>
+          <section className="book-editor white-card">
+            {!book ? (
+              <div className="library-empty">
+                <Icon name="book" size={36} />
+                <h2>
+                  {state.selectedId
+                    ? "正在读取练习册"
+                    : "建立自己的第一本练习册"}
+                </h2>
+                <p>
+                  {state.selectedId
+                    ? "未缓存的正文需要连接Google后读取。"
+                    : "写下问题和回答，APP会自动补上平假名。"}
+                </p>
+                <button
+                  className="button button-primary"
+                  onClick={() => void run(() => controller.createBook())}
+                >
+                  新建练习册
                 </button>
               </div>
-              <div className="scene-editor-heading">
-                <label>
-                  当前场景
-                  <select
-                    aria-label="当前场景"
-                    value={scene?.id ?? ""}
-                    onChange={(e) => {
-                      setSceneId(e.target.value);
+            ) : book.deletedAt ? (
+              <div className="library-empty">
+                <h2>{book.title} 已移入回收站</h2>
+                <p>恢复后可以继续编辑与练习。</p>
+                <button
+                  className="button button-primary"
+                  onClick={() =>
+                    void run(() => controller.setDeleted(book.id, false))
+                  }
+                >
+                  恢复练习册
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="book-editor-title">
+                  <label>
+                    练习册名称
+                    <input
+                      aria-label="练习册名称"
+                      value={book.title}
+                      maxLength={100}
+                      onChange={(e) => edit({ ...book, title: e.target.value })}
+                    />
+                  </label>
+                  <button
+                    className="button button-primary"
+                    onClick={onPractice}
+                  >
+                    <Icon name="play" size={16} />
+                    开始练习
+                  </button>
+                </div>
+                <div className="scene-editor-heading">
+                  <label>
+                    当前场景
+                    <select
+                      aria-label="当前场景"
+                      value={scene?.id ?? ""}
+                      onChange={(e) => {
+                        setSceneId(e.target.value);
+                        setTurnPage(0);
+                      }}
+                    >
+                      {book.scenes.map((s, i) => (
+                        <option value={s.id} key={s.id}>
+                          {i + 1}. {s.title || "未命名场景"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    className="button button-outline small"
+                    disabled={book.scenes.length >= 1000}
+                    onClick={() => {
+                      const s = newScene();
+                      edit({ ...book, scenes: [...book.scenes, s] });
+                      setSceneId(s.id);
                       setTurnPage(0);
                     }}
                   >
-                    {book.scenes.map((s, i) => (
-                      <option value={s.id} key={s.id}>
-                        {i + 1}. {s.title || "未命名场景"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  className="button button-outline small"
-                  disabled={book.scenes.length >= 1000}
-                  onClick={() => {
-                    const s = newScene();
-                    edit({ ...book, scenes: [...book.scenes, s] });
-                    setSceneId(s.id);
-                    setTurnPage(0);
-                  }}
-                >
-                  ＋ 添加场景
-                </button>
-              </div>
-              {scene && (
-                <>
-                  <div className="scene-fields">
-                    <label>
-                      场景名称
-                      <input
-                        aria-label="场景名称"
-                        maxLength={100}
-                        value={scene.title}
-                        onChange={(e) => editScene({ title: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      标签（逗号分隔，选填）
-                      <input
-                        aria-label="场景标签"
-                        value={scene.tags}
-                        maxLength={300}
-                        onChange={(e) => editScene({ tags: e.target.value })}
-                      />
-                    </label>
-                  </div>
-                  <p className="editor-help">
-                    普通日语即可，不用填写汉字读音。一个可练习场景至少需要一句对方台词和一句自己的回答。
-                  </p>
-                  {scene.turns
-                    .slice(page * 20, page * 20 + 20)
-                    .map((turn, i) => {
-                      const at = page * 20 + i;
-                      return (
-                        <TurnEditor
-                          key={turn.id}
-                          turn={turn}
-                          number={at + 1}
-                          first={at === 0}
-                          last={at === scene.turns.length - 1}
-                          onChange={(next) =>
-                            editScene({
-                              turns: scene.turns.map((t, j) =>
-                                j === at ? next : t,
-                              ),
-                            })
-                          }
-                          onMove={(direction) => {
-                            const turns = [...scene.turns];
-                            [turns[at], turns[at + direction]] = [
-                              turns[at + direction],
-                              turns[at],
-                            ];
-                            editScene({ turns });
-                          }}
-                          onRemove={() => {
-                            if (
-                              !turn.text ||
-                              window.confirm(
-                                "删除这句台词？已同步的历史版本仍可用于恢复。",
-                              )
-                            )
-                              editScene({
-                                turns: scene.turns.filter((_, j) => j !== at),
-                              });
-                          }}
+                    ＋ 添加场景
+                  </button>
+                </div>
+                {scene && (
+                  <>
+                    <div className="scene-fields">
+                      <label>
+                        场景名称
+                        <input
+                          aria-label="场景名称"
+                          maxLength={100}
+                          value={scene.title}
+                          onChange={(e) => editScene({ title: e.target.value })}
                         />
-                      );
-                    })}
-                  {pages > 1 && (
-                    <div className="button-row editor-pages">
-                      <button
-                        className="button button-outline small"
-                        disabled={page === 0}
-                        onClick={() => setTurnPage(page - 1)}
-                      >
-                        上一页
-                      </button>
-                      <span>
-                        第 {page + 1} / {pages} 页，每页20句
-                      </span>
-                      <button
-                        className="button button-outline small"
-                        disabled={page === pages - 1}
-                        onClick={() => setTurnPage(page + 1)}
-                      >
-                        下一页
-                      </button>
+                      </label>
+                      <label>
+                        标签（逗号分隔，选填）
+                        <input
+                          aria-label="场景标签"
+                          value={scene.tags}
+                          maxLength={300}
+                          onChange={(e) => editScene({ tags: e.target.value })}
+                        />
+                      </label>
                     </div>
-                  )}
-                  <div className="button-row">
-                    <button
-                      className="button button-outline"
-                      onClick={() => {
-                        editScene({
-                          turns: [...scene.turns, newTurn("partner")],
-                        });
-                        setTurnPage(Math.floor(scene.turns.length / 20));
-                      }}
-                    >
-                      ＋ 添加对方台词
-                    </button>
-                    <button
-                      className="button button-outline"
-                      onClick={() => {
-                        editScene({ turns: [...scene.turns, newTurn("user")] });
-                        setTurnPage(Math.floor(scene.turns.length / 20));
-                      }}
-                    >
-                      ＋ 添加自己的回答
-                    </button>
-                    <button
-                      className="text-button danger-text"
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            "删除当前整个场景？可以从已同步的历史版本恢复。",
-                          )
-                        ) {
-                          edit({
-                            ...book,
-                            scenes: book.scenes.filter(
-                              (s) => s.id !== scene.id,
-                            ),
-                          });
-                          setSceneId("");
-                        }
-                      }}
-                    >
-                      删除场景
-                    </button>
-                  </div>
-                </>
-              )}
-              <div className="book-editor-tools">
-                <button
-                  className="text-button"
-                  onClick={() =>
-                    void run(async () =>
-                      downloadJSON(
-                        await controller.exportBooks([book.id]),
-                        "kotoba-loop-backup.json",
-                      ),
-                    )
-                  }
-                >
-                  导出当前练习册
-                </button>
-                <button
-                  className="text-button"
-                  disabled={!state.connected}
-                  onClick={() =>
-                    void run(async () =>
-                      setHistory(await controller.history(book.id)),
-                    )
-                  }
-                >
-                  查看历史版本
-                </button>
-                <button
-                  className="text-button danger-text"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        "将这本练习册移入回收站？30天内可以恢复，其他设备会在同步后看到删除状态。",
-                      )
-                    )
-                      void run(() => controller.setDeleted(book.id, true));
-                  }}
-                >
-                  移入回收站
-                </button>
-              </div>
-              {history.length > 0 && (
-                <div className="history-list">
-                  <h3>历史版本</h3>
-                  <p className="editor-help">
-                    恢复会建立新版本，当前内容不会直接被覆盖。
-                  </p>
-                  {history.map((m) => (
-                    <div key={m.fileId}>
-                      <span>{new Date(m.updatedAt).toLocaleString()}</span>
+                    <p className="editor-help">
+                      普通日语即可，不用填写汉字读音。一个可练习场景至少需要一句对方台词和一句自己的回答。
+                    </p>
+                    {scene.turns
+                      .slice(page * 20, page * 20 + 20)
+                      .map((turn, i) => {
+                        const at = page * 20 + i;
+                        return (
+                          <TurnEditor
+                            key={turn.id}
+                            turn={turn}
+                            number={at + 1}
+                            first={at === 0}
+                            last={at === scene.turns.length - 1}
+                            onChange={(next) =>
+                              editScene({
+                                turns: scene.turns.map((t, j) =>
+                                  j === at ? next : t,
+                                ),
+                              })
+                            }
+                            onMove={(direction) => {
+                              const turns = [...scene.turns];
+                              [turns[at], turns[at + direction]] = [
+                                turns[at + direction],
+                                turns[at],
+                              ];
+                              editScene({ turns });
+                            }}
+                            onRemove={() => {
+                              if (
+                                !turn.text ||
+                                window.confirm(
+                                  "删除这句台词？已同步的历史版本仍可用于恢复。",
+                                )
+                              )
+                                editScene({
+                                  turns: scene.turns.filter((_, j) => j !== at),
+                                });
+                            }}
+                          />
+                        );
+                      })}
+                    {pages > 1 && (
+                      <div className="button-row editor-pages">
+                        <button
+                          className="button button-outline small"
+                          disabled={page === 0}
+                          onClick={() => setTurnPage(page - 1)}
+                        >
+                          上一页
+                        </button>
+                        <span>
+                          第 {page + 1} / {pages} 页，每页20句
+                        </span>
+                        <button
+                          className="button button-outline small"
+                          disabled={page === pages - 1}
+                          onClick={() => setTurnPage(page + 1)}
+                        >
+                          下一页
+                        </button>
+                      </div>
+                    )}
+                    <div className="button-row">
                       <button
-                        className="text-button"
+                        className="button button-outline"
+                        onClick={() => {
+                          editScene({
+                            turns: [...scene.turns, newTurn("partner")],
+                          });
+                          setTurnPage(Math.floor(scene.turns.length / 20));
+                        }}
+                      >
+                        ＋ 添加对方台词
+                      </button>
+                      <button
+                        className="button button-outline"
+                        onClick={() => {
+                          editScene({
+                            turns: [...scene.turns, newTurn("user")],
+                          });
+                          setTurnPage(Math.floor(scene.turns.length / 20));
+                        }}
+                      >
+                        ＋ 添加自己的回答
+                      </button>
+                      <button
+                        className="text-button danger-text"
                         onClick={() => {
                           if (
                             window.confirm(
-                              "使用这个历史版本建立新的当前版本？建议先导出尚未同步的修改。",
+                              "删除当前整个场景？可以从已同步的历史版本恢复。",
                             )
-                          )
-                            void run(() => controller.restore(m));
+                          ) {
+                            edit({
+                              ...book,
+                              scenes: book.scenes.filter(
+                                (s) => s.id !== scene.id,
+                              ),
+                            });
+                            setSceneId("");
+                          }
                         }}
                       >
-                        恢复此版本
+                        删除场景
                       </button>
                     </div>
-                  ))}
+                  </>
+                )}
+                <div className="book-editor-tools">
+                  <button
+                    className="text-button"
+                    onClick={() =>
+                      void run(async () =>
+                        downloadJSON(
+                          await controller.exportBooks([book.id]),
+                          "kotoba-loop-backup.json",
+                        ),
+                      )
+                    }
+                  >
+                    导出当前练习册
+                  </button>
+                  <button
+                    className="text-button"
+                    disabled={!state.connected}
+                    onClick={() =>
+                      void run(async () =>
+                        setHistory(await controller.history(book.id)),
+                      )
+                    }
+                  >
+                    查看历史版本
+                  </button>
+                  <button
+                    className="text-button danger-text"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "将这本练习册移入回收站？30天内可以恢复，其他设备会在同步后看到删除状态。",
+                        )
+                      )
+                        void run(() => controller.setDeleted(book.id, true));
+                    }}
+                  >
+                    移入回收站
+                  </button>
                 </div>
-              )}
-            </>
-          )}
-        </section>
-      </div>
-      <details className="library-more white-card">
-        <summary>导入、备份与账号管理</summary>
-        <div className="button-row">
-          <button
-            className="button button-outline small"
-            disabled={working}
-            onClick={() => file.current?.click()}
-          >
-            <Icon name="upload" size={16} />
-            导入备份或旧 Excel
-          </button>
-          <button
-            className="text-button"
-            disabled={!state.connected || working}
-            onClick={() => void run(onLegacyImport)}
-          >
-            从旧 Google Sheet 导入（可选）
-          </button>
-          <button
-            className="text-button"
-            disabled={working}
-            onClick={() =>
-              void run(async () =>
-                downloadJSON(
-                  await controller.exportBooks(),
-                  "kotoba-loop-all-backup.json",
-                ),
-              )
-            }
-          >
-            导出全部练习册
-          </button>
+                {history.length > 0 && (
+                  <div className="history-list">
+                    <h3>历史版本</h3>
+                    <p className="editor-help">
+                      恢复会建立新版本，当前内容不会直接被覆盖。
+                    </p>
+                    {history.map((m) => (
+                      <div key={m.fileId}>
+                        <span>{new Date(m.updatedAt).toLocaleString()}</span>
+                        <button
+                          className="text-button"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                "使用这个历史版本建立新的当前版本？建议先导出尚未同步的修改。",
+                              )
+                            )
+                              void run(() => controller.restore(m));
+                          }}
+                        >
+                          恢复此版本
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </section>
         </div>
-        <p className="editor-help">
-          备份包含原文、读音校正和复习进度。导入前会预览，原文件保持不变。JSON备份最多50MiB，旧Excel最多5MB。
-        </p>
-        {state.account && (
+      )}
+      {settings && (
+        <details className="library-more white-card" open>
+          <summary>备份与导入</summary>
           <div className="button-row">
             <button
-              className="text-button"
-              onClick={() => {
-                if (
-                  state.records.some(dirty) &&
-                  !window.confirm(
-                    "还有未同步内容。退出后会保留在此账号的本机缓存，重新登录同一账号可继续同步。仍要退出？",
-                  )
-                )
-                  return;
-                void run(() => controller.disconnect(false));
-              }}
+              className="button button-outline small"
+              disabled={working}
+              onClick={() => file.current?.click()}
             >
-              退出账号，保留本机副本
+              <Icon name="upload" size={16} />
+              导入练习资料
             </button>
+            <details className="settings-advanced">
+              <summary>更多导入方式</summary>
+              <button
+                className="text-button"
+                disabled={!state.connected || working}
+                onClick={() => void run(onLegacyImport)}
+              >
+                从旧 Google Sheet 导入（可选）
+              </button>
+            </details>
             <button
-              className="text-button danger-text"
+              className="text-button"
+              disabled={working || !summaries.length}
               onClick={() =>
-                void run(async () => {
-                  if (state.records.some(dirty) || state.error) {
-                    downloadJSON(
-                      await controller.exportBooks(),
-                      "kotoba-loop-before-clear.json",
-                    );
-                    if (
-                      window.confirm(
-                        "已开始下载备份。请确认文件已成功保存后，再点击确定清除此账号的本机副本。未同步内容只能从备份恢复；云端文件不会删除。",
-                      )
-                    )
-                      await controller.disconnect(true, true);
-                  } else if (
-                    window.confirm(
-                      "退出并清除此账号在这台设备上的缓存？云端文件不会删除。",
-                    )
-                  )
-                    await controller.disconnect(true);
-                })
+                void run(async () =>
+                  downloadJSON(
+                    await controller.exportBooks(),
+                    "kotoba-loop-all-backup.json",
+                  ),
+                )
               }
             >
-              退出并清除此机副本
+              导出全部练习册
             </button>
           </div>
-        )}
-      </details>
-      {preview && (
+          <p className="editor-help">
+            备份包含台词、读音校正和复习进度。支持本 APP 的备份文件和旧版
+            Excel，导入前会先预览。
+          </p>
+          <details className="settings-advanced">
+            <summary>资料如何保存？</summary>
+            <p>
+              编辑时会自动保存在这台设备上。连接 Google
+              后，也会自动同步到你自己的云盘。
+            </p>
+            <p>
+              离线时可以继续编辑，联网后再同步。清理浏览器资料前，请先确认同步完成，或导出一份备份。
+            </p>
+          </details>
+          {state.account && (
+            <details className="settings-advanced">
+              <summary>退出与清理</summary>
+              <div className="button-row">
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    if (
+                      state.records.some(dirty) &&
+                      !window.confirm(
+                        "还有未同步内容。退出后会保留在此账号的本机缓存，重新登录同一账号可继续同步。仍要退出？",
+                      )
+                    )
+                      return;
+                    void run(() => controller.disconnect(false));
+                  }}
+                >
+                  退出账号，保留本机副本
+                </button>
+                <button
+                  className="text-button danger-text"
+                  onClick={() =>
+                    void run(async () => {
+                      if (state.records.some(dirty) || state.error) {
+                        downloadJSON(
+                          await controller.exportBooks(),
+                          "kotoba-loop-before-clear.json",
+                        );
+                        if (
+                          window.confirm(
+                            "已开始下载备份。请确认文件已成功保存后，再点击确定清除此账号的本机副本。未同步内容只能从备份恢复；云端文件不会删除。",
+                          )
+                        )
+                          await controller.disconnect(true, true);
+                      } else if (
+                        window.confirm(
+                          "退出并清除此账号在这台设备上的缓存？云端文件不会删除。",
+                        )
+                      )
+                        await controller.disconnect(true);
+                    })
+                  }
+                >
+                  退出并清除此机副本
+                </button>
+              </div>
+            </details>
+          )}
+        </details>
+      )}
+      {settings && preview && (
         <section
           className="import-preview white-card"
           role="region"
@@ -1136,12 +1193,14 @@ export default function LibraryPanel({
         aria-label="选择练习备份或Excel"
         onChange={(e) => void inspectFile(e.target.files?.[0])}
       />
-      <p className="bottom-note">
-        {state.owner === GUEST
-          ? "本机草稿尚未保存到云端。"
-          : "资料在你自己的Google Drive中，其他账号不会自动读取。"}{" "}
-        清理浏览器前，请确认云端同步完成或导出备份。
-      </p>
+      {settings && (
+        <p className="bottom-note">
+          {state.owner === GUEST
+            ? "本机草稿尚未保存到云端。"
+            : "资料在你自己的Google Drive中，其他账号不会自动读取。"}{" "}
+          清理浏览器前，请确认云端同步完成或导出备份。
+        </p>
+      )}
     </>
   );
 }

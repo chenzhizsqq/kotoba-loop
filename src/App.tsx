@@ -11,13 +11,12 @@ import RubyText, { type ReadingMode } from "./components/RubyText";
 import JapaneseReading from "./components/JapaneseReading";
 import LibraryPanel, {
   downloadJSON,
-  saveLabel,
-  googleConnectionLabel,
+  compactSaveLabel,
 } from "./components/LibraryPanel";
 import { annotateBook } from "./lib/japanese";
 
-type Page = "practice" | "reading" | "materials" | "reviews";
-type Modal = "connect" | "template" | null;
+type Page = "practice" | "reading" | "materials" | "reviews" | "settings";
+type Modal = "connect" | null;
 
 function App() {
   const { state: libraryState, controller, connect } = useLibrary();
@@ -82,12 +81,13 @@ function App() {
   const progress = finished
     ? 100
     : Math.round((index / dialogue.turns.length) * 100);
+  const needsAttention = Boolean(
+    libraryState.error || libraryState.warning || controller.conflicts().length,
+  );
   const sourceLabel =
-    context === "demo"
-      ? "示例练习册"
-      : libraryState.connected
-        ? "个人 Drive JSON"
-        : "本机练习册";
+    context === "demo" && page !== "settings" && !needsAttention
+      ? "示例练习"
+      : compactSaveLabel(libraryState, controller);
   const tags = ["全部", ...new Set(book.dialogues.flatMap((d) => d.tags))];
 
   useEffect(() => {
@@ -227,7 +227,7 @@ function App() {
     dialog.current?.close();
     setModal(null);
     speech.stop();
-    setPage("materials");
+    setPage("settings");
     await connect();
   }
   async function legacyImport() {
@@ -310,6 +310,13 @@ function App() {
             <Icon name="history" />
             复习记录{again > 0 && <span className="nav-count">{again}</span>}
           </button>
+          <button
+            className={page === "settings" ? "nav-item active" : "nav-item"}
+            onClick={() => changePage("settings")}
+          >
+            <Icon name="settings" />
+            设置
+          </button>
         </nav>
         <div className="sidebar-note">
           <span className="note-kana">こ と ば</span>
@@ -321,22 +328,6 @@ function App() {
           <div className="note-line" />
           <small>每一次开口，都是一次练习。</small>
         </div>
-        <button
-          className="sidebar-source"
-          onClick={() => {
-            setError("");
-            changePage("materials");
-          }}
-        >
-          <span className="source-icon">
-            <Icon name="sheet" />
-          </span>
-          <span>
-            <strong>我的练习册与同步</strong>
-            <small>你的资料，由你保管</small>
-          </span>
-          <Icon name="chevron" size={15} />
-        </button>
         <div className="sidebar-footer">
           <span className="tiny-dot" />
           浏览器练习版<span>v0.4</span>
@@ -354,31 +345,53 @@ function App() {
                   reading: "日语自动注音",
                   materials: "练习资料",
                   reviews: "复习记录",
+                  settings: "设置",
                 }[page]
               }
             </strong>
           </div>
           <div className="topbar-actions">
-            <span className="source-pill">
+            <span
+              className={`source-pill${needsAttention ? " status-attention" : ""}`}
+              role="status"
+            >
               <span className="tiny-dot" />
               {sourceLabel}
             </span>
             <button
               className="button button-outline small"
-              disabled={!libraryState.ready || libraryState.connecting}
-              title={libraryState.account?.email}
+              aria-label="打开设置"
               onClick={() => {
                 setError("");
-                if (libraryState.connected) changePage("materials");
-                else setModal("connect");
+                changePage("settings");
               }}
             >
-              <Icon name="sheet" size={17} />
-              <span>{googleConnectionLabel(libraryState)}</span>
+              <Icon name="settings" size={17} />
+              <span>设置</span>
             </button>
           </div>
         </header>
         <main>
+          {page !== "settings" && needsAttention && (
+            <section
+              className="notice compact-save-notice"
+              role={libraryState.error ? "alert" : "status"}
+            >
+              <span>
+                {libraryState.error
+                  ? "保存或同步需要处理，请先保留当前页面。"
+                  : controller.conflicts().length
+                    ? "资料有不同版本，需要你确认。"
+                    : "云盘同步需要确认，资料仍保留在本机。"}
+              </span>
+              <button
+                className="text-button"
+                onClick={() => changePage("settings")}
+              >
+                查看设置 <Icon name="arrow" size={15} />
+              </button>
+            </section>
+          )}
           {page === "reading" && <JapaneseReading />}
           {(page === "practice" || page === "reviews") && !available && (
             <section className="notice" role="status">
@@ -441,7 +454,7 @@ function App() {
                 className="text-button"
                 onClick={() => changePage("materials")}
               >
-                {libraryState.selectedId ? "编辑与同步" : "新建我的练习册"}
+                {libraryState.selectedId ? "编辑练习册" : "新建我的练习册"}
                 <Icon name="arrow" size={16} />
               </button>
             </div>
@@ -934,16 +947,17 @@ function App() {
                 <Icon name="info" size={14} />
                 {book.source.kind === "demo"
                   ? "示例台词仅用于体验，请换成自己的真实准备稿。"
-                  : "练习资料自动保存到本机，连接Google后可同步到个人云盘。"}{" "}
-                复习标记与当前练习册分别保存。
+                  : "台词和复习记录会自动保存。"}
               </p>
             </>
           )}
 
-          {page === "materials" && (
+          {(page === "materials" || page === "settings") && (
             <LibraryPanel
+              view={page === "settings" ? "settings" : "editor"}
               state={libraryState}
               controller={controller}
+              onMaterials={() => changePage("materials")}
               onConnect={() => setModal("connect")}
               onPractice={() => changePage("practice")}
               onDemo={() => {
@@ -993,7 +1007,7 @@ function App() {
                   <span>
                     {context === "demo"
                       ? "示例记录保存在此设备"
-                      : saveLabel(libraryState, controller)}
+                      : compactSaveLabel(libraryState, controller)}
                   </span>
                 </div>
                 {book.dialogues.map((d) => (
@@ -1088,8 +1102,11 @@ function App() {
         <footer className="workspace-footer">
           <span>Kotoba Loop</span>
           <span>听一遍，答一句，再练习。</span>
-          <button className="text-button" onClick={() => setModal("template")}>
-            保存与备份说明
+          <button
+            className="text-button"
+            onClick={() => changePage("settings")}
+          >
+            设置与备份
           </button>
         </footer>
       </div>
@@ -1112,7 +1129,7 @@ function App() {
           <div className="modal-symbol">
             <Icon name="book" size={32} />
           </div>
-          {modal === "connect" ? (
+          {modal === "connect" && (
             <>
               <div className="eyebrow">YOUR WORDS, YOUR DRIVE.</div>
               <h2>
@@ -1176,33 +1193,6 @@ function App() {
                 }}
               >
                 先在本机建立练习册 <Icon name="arrow" size={16} />
-              </button>
-            </>
-          ) : (
-            <>
-              <h2>保存与备份说明</h2>
-              <div className="connect-explanation">
-                <p>
-                  编辑后先保存到本机。停止输入5秒后合并同步，自动同步至少间隔30秒，也可以点击立即同步。
-                </p>
-                <p>
-                  只有云端确认后才显示已同步。断网或授权过期时修改仍保留本机，重新连接后继续。
-                </p>
-                <p>
-                  两台设备同时修改时保留双方版本，请在练习册页面选择或另存。清理浏览器前请确认已同步，或导出备份。
-                </p>
-                <p>
-                  云端仅保留最近3个普通成功版本，冲突分支先保留；已删除练习册在APP回收站保留30天。
-                </p>
-              </div>
-              <button
-                className="button button-primary"
-                onClick={() => {
-                  closeModal();
-                  changePage("materials");
-                }}
-              >
-                管理练习册与备份
               </button>
             </>
           )}

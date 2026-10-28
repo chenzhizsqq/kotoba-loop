@@ -20,6 +20,7 @@ export type IconName =
   | "logout"
   | "refresh"
   | "info"
+  | "settings"
   | "back";
 const paths: Record<IconName, string> = {
   play: "m9 5 11 7-11 7V5Z",
@@ -42,6 +43,7 @@ const paths: Record<IconName, string> = {
   logout: "M9 4H4v16h5M10 12h11m-4-4 4 4-4 4",
   refresh: "M20 11a8 8 0 1 0-2 6M20 4v7h-7",
   info: "M12 11v6m0-10v.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
+  settings: "M3 6h7m4 0h7M3 12h11m4 0h3M3 18h3m4 0h11M10 3v6m4 0v6m-8 0v6",
   back: "M20 12H4m6-6-6 6 6 6",
 };
 export function Icon({

@@ -2761,3 +2761,45 @@ td:nth-child(5) {
     font-size: 22px;
   }
 }
+
+/* Keep everyday screens quiet; detailed account and backup controls live in Settings. */
+.status-attention {
+  color: #8b5b2b;
+}
+.compact-save-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.compact-save-notice .text-button {
+  flex-shrink: 0;
+}
+.settings-advanced {
+  font-size: 12px;
+  margin: 12px 0;
+}
+.library-more[open] .settings-advanced > summary {
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+.settings-advanced p {
+  line-height: 1.8;
+  color: #69745f;
+}
+@media (max-width: 390px) {
+  .topbar .source-pill {
+    display: inline-flex;
+  }
+}
+@media (max-width: 360px) {
+  .sidebar nav .nav-item {
+    font-size: 11px;
+    padding-left: 2px;
+    padding-right: 2px;
+  }
+  .compact-save-notice {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
