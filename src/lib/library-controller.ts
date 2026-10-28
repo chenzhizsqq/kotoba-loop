@@ -34,6 +34,7 @@ export type LibraryState = {
   account: Account | null;
   connected: boolean;
   connecting: boolean;
+  restoring: boolean;
   syncing: boolean;
   saving: number;
   error: string;
@@ -57,6 +58,7 @@ export class LibraryController {
     account: null,
     connected: false,
     connecting: false,
+    restoring: false,
     syncing: false,
     saving: 0,
     error: "",
@@ -369,6 +371,7 @@ export class LibraryController {
     open: (
       signal: AbortSignal,
     ) => Promise<{ account: Account; drive: DriveLibrary }>,
+    options: { restoreAccountId?: string } = {},
   ) {
     clearTimeout(this.timer);
     this.sessionAbort?.abort();
@@ -376,9 +379,11 @@ export class LibraryController {
     const epoch = ++this.epoch;
     this.activeSync = undefined;
     const wasGuest = this.state.owner === GUEST;
+    const selection = this.selectionEpoch;
     this.drive = null;
     this.set({
       connecting: true,
+      restoring: Boolean(options.restoreAccountId),
       connected: false,
       syncing: false,
       error: "",
@@ -391,11 +396,19 @@ export class LibraryController {
       );
       const account = validateAccount(rawAccount);
       if (epoch !== this.epoch) return;
-      const records = (await this.storage.records(account.id)).map((r) =>
+      if (options.restoreAccountId && account.id !== options.restoreAccountId)
+        throw new DriveError(
+          "账号发生变化，已停止自动连接。本机资料仍保留。",
+          "auth",
+        );
+      const cachedRecords = (await this.storage.records(account.id)).map((r) =>
         validateLocalRecord(r, account.id),
       );
       const remote = await drive.list();
       if (epoch !== this.epoch) return;
+      // A background restore must keep edits and selection made while the network was pending.
+      const sameOwner = this.state.owner === account.id;
+      const records = sameOwner ? this.state.records : cachedRecords;
       this.drive = drive;
       this.set({
         owner: account.id,
@@ -408,7 +421,7 @@ export class LibraryController {
               .filter((r) => r.data.kind === "book" && !r.data.deletedAt)
               .map((r) => r.data as BookData)
           : [],
-        selectedId: null,
+        selectedId: sameOwner ? this.state.selectedId : null,
         lastChecked: this.now(),
       });
       await this.storage.setMeta("lastAccount", account);
@@ -424,21 +437,34 @@ export class LibraryController {
       const previous = await this.storage.meta<string>(
         `selected:${account.id}`,
       );
-      await this.select(
-        previous &&
-          this.summaries().some((b) => b.id === previous && !b.deletedAt)
-          ? previous
-          : (this.summaries().find((b) => !b.deletedAt)?.id ?? null),
-      );
+      const preferred = sameOwner ? this.state.selectedId : previous;
+      if (!sameOwner || selection === this.selectionEpoch)
+        await this.select(
+          preferred &&
+            this.summaries().some((b) => b.id === preferred && !b.deletedAt)
+            ? preferred
+            : (this.summaries().find((b) => !b.deletedAt)?.id ?? null),
+        );
       if (epoch === this.epoch) await this.sync(true);
     } catch (e) {
       if (epoch === this.epoch) {
         this.set({ connected: false });
-        this.error(e);
+        if (
+          options.restoreAccountId &&
+          e instanceof DriveError &&
+          ["auth", "network"].includes(e.code)
+        )
+          this.set({
+            warning:
+              e.code === "auth"
+                ? "已记住你的账号。Google授权需要续接，请点击继续连接；本机修改仍保留。"
+                : "暂时无法恢复云盘连接，当前可继续使用本机资料，稍后点击继续连接重试。",
+          });
+        else this.error(e);
       }
     } finally {
       if (epoch === this.epoch) {
-        this.set({ connecting: false });
+        this.set({ connecting: false, restoring: false });
         if (
           this.state.connected &&
           !this.state.error &&
@@ -778,7 +804,12 @@ export class LibraryController {
     const epoch = ++this.epoch;
     this.drive = null;
     this.activeSync = undefined;
-    this.set({ connected: false, connecting: false, syncing: false });
+    this.set({
+      connected: false,
+      connecting: false,
+      restoring: false,
+      syncing: false,
+    });
     if (clearLocal) {
       await this.writes;
       if (epoch !== this.epoch) return;

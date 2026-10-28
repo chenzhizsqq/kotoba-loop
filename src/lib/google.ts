@@ -1,6 +1,7 @@
 import type { PracticeBook, WorkbookData } from "../types";
 import { parseWorkbook, WorkbookError } from "./workbook";
 import type { Account } from "./library-model";
+import { DRIVE_SCOPE, googleSessionStore } from "./google-session";
 
 const config = {
   clientId: import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim(),
@@ -10,7 +11,7 @@ const config = {
 export const googleConfigured = Boolean(config.clientId);
 export const templateUrl: string | undefined =
   import.meta.env.VITE_GOOGLE_TEMPLATE_URL?.trim();
-const scope = "https://www.googleapis.com/auth/drive.file";
+const scope = DRIVE_SCOPE;
 type Access = { token: string; expires: number };
 let access: Access | null = null;
 let authGeneration = 0;
@@ -58,12 +59,13 @@ export function prepareGoogle(): Promise<void> {
   return preparation;
 }
 
-function authorize(): Promise<Access> {
+function authorize(loginHint?: string): Promise<Access> {
   const generation = ++authGeneration;
   return new Promise((resolve, reject) => {
     const client = google.accounts.oauth2.initTokenClient({
       client_id: config.clientId!,
       scope,
+      ...(loginHint ? { login_hint: loginHint } : {}),
       callback: (response) => {
         if (generation !== authGeneration) {
           reject(new Error("Google 连接已取消"));
@@ -77,17 +79,21 @@ function authorize(): Promise<Access> {
           reject(new Error("尚未允许访问所选文件，请重新授权"));
           return;
         }
+        const lifetime = Number(response.expires_in);
+        if (!Number.isFinite(lifetime) || lifetime <= 60) {
+          reject(new Error("Google授权有效期不足，请重新连接。"));
+          return;
+        }
         access = {
           token: response.access_token,
-          expires:
-            Date.now() + Math.max(0, Number(response.expires_in) - 60) * 1000,
+          expires: Date.now() + (Math.min(3600, lifetime) - 60) * 1000,
         };
         resolve(access);
       },
       error_callback: () =>
         reject(new Error("授权窗口已关闭或被拦截，请允许弹出窗口后重试")),
     });
-    client.requestAccessToken({ prompt: "select_account" });
+    client.requestAccessToken({ prompt: loginHint ? "" : "select_account" });
   });
 }
 function selectFile(): Promise<{ id: string; name: string }> {
@@ -198,9 +204,15 @@ export async function connectGoogle(
   const file = await selectFile();
   return readGoogleSheet(file.id, signal);
 }
-export function disconnectGoogle() {
+export function disconnectGoogle(forgetSession = true) {
   authGeneration++;
   access = null;
+  if (forgetSession) googleSessionStore().clear();
+}
+export function hasRestorableGoogleSession(accountId: string) {
+  return Boolean(
+    config.clientId && googleSessionStore().read(config.clientId, accountId),
+  );
 }
 
 export class DriveError extends Error {
@@ -217,20 +229,39 @@ export type GoogleTransport = {
 };
 export async function connectDriveAccount(
   signal?: AbortSignal,
+  options: { restore?: boolean; account?: Account | null } = {},
 ): Promise<{ account: Account; transport: GoogleTransport }> {
-  await prepareGoogle();
-  const session = await authorize();
+  const store = googleSessionStore();
+  const cached =
+    options.account && config.clientId
+      ? store.read(config.clientId, options.account.id)
+      : null;
+  if (options.restore && (!options.account || !cached))
+    throw new DriveError(
+      "Google 授权需要续接。本机资料仍保留，请点击继续连接。",
+      "auth",
+    );
+  if (!cached) await prepareGoogle();
   if (signal?.aborted) throw new DOMException("连接已取消", "AbortError");
+  const generation = authGeneration + (cached ? 0 : 1);
+  const session = cached ?? (await authorize(options.account?.email));
+  if (signal?.aborted) throw new DOMException("连接已取消", "AbortError");
+  const invalidate = () => {
+    store.clear(session.token);
+    if (access?.token === session.token) access = null;
+  };
   // Every connection closes over its own token. A late request from A cannot use B's token.
   const transport: GoogleTransport = {
     async request(url, init = {}) {
       if (signal?.aborted || init.signal?.aborted)
         throw new DOMException("请求已取消", "AbortError");
-      if (Date.now() >= session.expires)
+      if (Date.now() >= session.expires) {
+        invalidate();
         throw new DriveError(
           "Google 授权已过期。本机修改仍保留，请重新连接。",
           "auth",
         );
+      }
       if (new URL(url).origin !== "https://www.googleapis.com")
         throw new DriveError("已阻止无效的云端请求地址。", "permission");
       const controller = new AbortController();
@@ -248,11 +279,13 @@ export async function connectDriveAccount(
           signal: controller.signal,
           redirect: "error",
         });
-        if (response.status === 401)
+        if (response.status === 401) {
+          invalidate();
           throw new DriveError(
             "Google 授权已失效。本机修改仍保留，请重新连接。",
             "auth",
           );
+        }
         if (!response.ok) {
           const detail = (await response.text()).slice(0, 8000);
           if (
@@ -268,11 +301,13 @@ export async function connectDriveAccount(
               "Google Drive 空间不足，修改已保留本机，请清理云盘或导出备份。",
               "storage",
             );
-          if (response.status === 403)
+          if (response.status === 403) {
+            invalidate();
             throw new DriveError(
               "没有云端读写权限，请重新连接或检查Google配置。",
               "permission",
             );
+          }
           if (response.status === 404)
             throw new DriveError(
               "云端文件已移动、删除或无法访问。本机内容不会被覆盖。",
@@ -327,6 +362,25 @@ export async function connectDriveAccount(
       "无法确认Google账号身份，未读取或创建练习资料。",
       "permission",
     );
+  if (signal?.aborted || generation !== authGeneration)
+    throw new DOMException("连接已取消", "AbortError");
+  if (cached && body.user.permissionId !== cached.accountId) {
+    invalidate();
+    throw new DriveError(
+      "Google账号与已记住的账号不一致，已停止自动连接。请重新选择账号。",
+      "auth",
+    );
+  }
+  access = session;
+  if (config.clientId)
+    store.write({
+      version: 1,
+      clientId: config.clientId,
+      scope,
+      accountId: body.user.permissionId,
+      token: session.token,
+      expires: session.expires,
+    });
   return {
     account: {
       id: body.user.permissionId,

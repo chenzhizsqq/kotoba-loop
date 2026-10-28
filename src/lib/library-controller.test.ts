@@ -137,6 +137,87 @@ afterEach(() => {
 });
 
 describe("local-first personal libraries", () => {
+  it("keeps local edits and the user's selection during a background connection restore", async () => {
+    const storage = new MemoryStorage(),
+      first = await client(storage),
+      cloud = new Cloud();
+    await connect(first, cloud);
+    const original = first.getBook()!.id;
+    await first.createBook(newBook("另一册"));
+    const second = first.getBook()!.id;
+    await first.sync(true);
+    await first.select(original);
+    first.dispose();
+    const reloaded = await client(storage),
+      entered = deferred(),
+      release = deferred(),
+      selections: (string | null)[] = [];
+    reloaded.subscribe(() =>
+      selections.push(reloaded.getSnapshot().selectedId),
+    );
+    const restoring = reloaded.connect(
+      async () => {
+        entered.resolve();
+        await release.promise;
+        return { account, drive: cloud };
+      },
+      { restoreAccountId: account.id },
+    );
+    await entered.promise;
+    expect(reloaded.getSnapshot().restoring).toBe(true);
+    editTitle(reloaded, "恢复期间输入的内容");
+    await reloaded.select(second);
+    release.resolve();
+    await restoring;
+    expect(reloaded.getBook()?.id).toBe(second);
+    expect(reloaded.getBook(original)?.title).toBe("恢复期间输入的内容");
+    expect(selections).not.toContain(null);
+    expect(reloaded.getSnapshot().connected).toBe(true);
+    expect(reloaded.getSnapshot().restoring).toBe(false);
+  });
+  it("keeps a remembered account and unsynced drafts when restoring authorization fails", async () => {
+    const storage = new MemoryStorage(),
+      first = await client(storage),
+      cloud = new Cloud();
+    await connect(first, cloud);
+    editTitle(first, "未同步的准备稿");
+    await first.sync(true);
+    first.dispose();
+    const reloaded = await client(storage);
+    editTitle(reloaded, "刷新后继续输入");
+    await reloaded.connect(
+      async () => {
+        throw new DriveError("授权已失效", "auth");
+      },
+      { restoreAccountId: account.id },
+    );
+    expect(reloaded.getSnapshot()).toMatchObject({
+      account,
+      connected: false,
+      restoring: false,
+      error: "",
+    });
+    expect(reloaded.getSnapshot().warning).toContain("续接");
+    expect(reloaded.getBook()?.title).toBe("刷新后继续输入");
+  });
+  it("does not switch accounts or create files when an automatic restore returns another identity", async () => {
+    const c = await client(),
+      a = new Cloud(),
+      b = new Cloud();
+    await connect(c, a);
+    const id = c.getBook()!.id;
+    await c.connect(
+      async () => ({
+        account: { id: "account-b", email: "b@example.test", name: "B" },
+        drive: b,
+      }),
+      { restoreAccountId: account.id },
+    );
+    expect(c.getSnapshot().owner).toBe(account.id);
+    expect(c.getBook()?.id).toBe(id);
+    expect(b.writes).toHaveLength(0);
+    expect(c.getSnapshot().connected).toBe(false);
+  });
   it("keeps edits made during first connection queued for automatic synchronization", async () => {
     vi.useFakeTimers();
     const c = await client(),

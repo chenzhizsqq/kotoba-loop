@@ -49,7 +49,16 @@ export function saveLabel(state: LibraryState, controller: LibraryController) {
       : "本机已保存，尚未同步";
   return state.connected
     ? "已同步 Google Drive"
-    : "本机缓存，可连接 Google 同步";
+    : state.account
+      ? "已记住账号，云盘尚未连接"
+      : "本机缓存，可连接 Google 同步";
+}
+export function googleConnectionLabel(state: LibraryState) {
+  if (!state.ready) return "正在读取账号…";
+  if (state.restoring) return "正在恢复连接…";
+  if (state.connecting) return "正在连接 Google…";
+  if (state.connected) return "Google 已连接";
+  return state.account ? "继续连接 Google" : "登录 Google";
 }
 
 function TurnEditor({
@@ -476,14 +485,16 @@ export default function LibraryPanel({
           </strong>
           <p role="status">
             {state.connecting
-              ? "正在连接账号并建立个人资料…"
+              ? state.restoring
+                ? "正在恢复你的 Google Drive 连接…"
+                : "正在连接你的 Google 账号…"
               : saveLabel(state, controller)}
           </p>
           <small>
             {state.account
               ? state.connected
                 ? "已连接你的私人 Drive，APP 自动保存资料。"
-                : "当前展示此账号的本机缓存，请重新连接以同步。"
+                : "已记住你的账号，本机资料可继续使用。点击继续连接即可同步。"
               : "无需填写表格。连接后会自动建立你的个人资料。"}
           </small>
           {state.records.some((r) => r.lastSyncedAt) && (
@@ -525,10 +536,10 @@ export default function LibraryPanel({
           ) : (
             <button
               className="button button-primary small"
-              disabled={state.connecting}
+              disabled={!state.ready || state.connecting}
               onClick={onConnect}
             >
-              登录 Google 并同步
+              {state.account ? "继续连接 Google 并同步" : "登录 Google 并同步"}
             </button>
           )}
         </div>

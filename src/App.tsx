@@ -12,6 +12,7 @@ import JapaneseReading from "./components/JapaneseReading";
 import LibraryPanel, {
   downloadJSON,
   saveLabel,
+  googleConnectionLabel,
 } from "./components/LibraryPanel";
 import { annotateBook } from "./lib/japanese";
 
@@ -364,6 +365,8 @@ function App() {
             </span>
             <button
               className="button button-outline small"
+              disabled={!libraryState.ready || libraryState.connecting}
+              title={libraryState.account?.email}
               onClick={() => {
                 setError("");
                 if (libraryState.connected) changePage("materials");
@@ -371,9 +374,7 @@ function App() {
               }}
             >
               <Icon name="sheet" size={17} />
-              <span>
-                {libraryState.connected ? "Google 已连接" : "登录 Google"}
-              </span>
+              <span>{googleConnectionLabel(libraryState)}</span>
             </button>
           </div>
         </header>
@@ -1114,14 +1115,22 @@ function App() {
           {modal === "connect" ? (
             <>
               <div className="eyebrow">YOUR WORDS, YOUR DRIVE.</div>
-              <h2>登录后，资料自动建立。</h2>
+              <h2>
+                {libraryState.account
+                  ? "继续连接你的 Google 云盘。"
+                  : "登录后，资料自动建立。"}
+              </h2>
               <p className="modal-subtitle">
-                直接在这里编辑，自动保存到你自己的 Google Drive。
+                {libraryState.account
+                  ? `已记住账号：${libraryState.account.email || libraryState.account.name}`
+                  : "直接在这里编辑，自动保存到你自己的 Google Drive。"}
               </p>
               <div className="connect-explanation">
                 <strong>无需选择表格，也不用自己建立文件</strong>
                 <p>
-                  APP会在你的Drive里建立私人练习资料。普通日语直接填写，平假名自动生成；先保存本机，再同步云端。
+                  {libraryState.account
+                    ? "连接后会继续使用这个账号的练习资料，同步本机修改；无需重复建立文件。"
+                    : "APP会在你的Drive里建立私人练习资料。普通日语直接填写，平假名自动生成；先保存本机，再同步云端。"}
                 </p>
                 <p>只使用APP创建或你明确选定的文件，默认不共享。</p>
               </div>
@@ -1141,7 +1150,9 @@ function App() {
                   ? "Google连接尚未配置"
                   : !googleReady
                     ? "正在准备Google连接…"
-                    : "登录 Google，自动建立个人资料"}
+                    : libraryState.account
+                      ? "继续连接 Google 并同步"
+                      : "登录 Google，自动建立个人资料"}
               </button>
               {error && !googleReady && (
                 <div role="status" className="field-error">
