@@ -546,14 +546,6 @@ export default function LibraryPanel({
                   <Icon name="refresh" size={16} />
                   立即同步
                 </button>
-                <a
-                  className="text-button"
-                  href="https://drive.google.com/drive/my-drive"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  查看我的云盘
-                </a>
               </>
             ) : (
               <button
