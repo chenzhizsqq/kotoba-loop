@@ -2495,8 +2495,21 @@ td:nth-child(5) {
   font-family: "Hiragino Mincho ProN", "Yu Mincho", serif;
   font-size: 20px;
   line-height: 2.7;
+  height: calc(5.4em + 28px);
+  overflow-y: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.editor-reading-placeholder {
+  font-family: Arial, sans-serif;
+  font-size: 13px;
+  color: #738068;
+}
+.editor-reading .field-error {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.7;
 }
 .editor-reading rt {
   font-size: 0.5em;

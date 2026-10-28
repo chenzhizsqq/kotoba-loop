@@ -70,31 +70,47 @@ function TurnEditor({
   last: boolean;
 }) {
   const [reading, setReading] = useState<ReadingResult | null>(null),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [updating, setUpdating] = useState(false);
+  // Saving clones the whole book. Depend on correction values, not new array references.
+  const correctionKey = JSON.stringify(turn.corrections);
   useEffect(() => {
     let active = true;
-    setReading(null);
     setError("");
+    if (!turn.text.trim()) {
+      setReading(null);
+      setUpdating(false);
+      return;
+    }
+    setUpdating(true);
     const timer = setTimeout(() => {
-      if (!turn.text.trim()) return;
       try {
         const source = annotationFor(turn);
         readJapaneseMany([source])
           .then(([r]) => {
-            if (active) setReading(r);
+            if (active) {
+              setReading(r);
+              setUpdating(false);
+            }
           })
           .catch((e) => {
-            if (active) setError((e as Error).message);
+            if (active) {
+              setError((e as Error).message);
+              setUpdating(false);
+            }
           });
       } catch (e) {
-        if (active) setError((e as Error).message);
+        if (active) {
+          setError((e as Error).message);
+          setUpdating(false);
+        }
       }
     }, 350);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [turn.text, turn.corrections]);
+  }, [turn.text, correctionKey]);
   return (
     <article className="turn-editor">
       <div className="editor-row-heading">
@@ -151,21 +167,33 @@ function TurnEditor({
           }
         />
       </label>
-      {reading && (
-        <div className="editor-reading" aria-label={`第${number}句自动注音`}>
-          <RubyText tokens={reading.tokens} />
-          {reading.unresolved.length > 0 && (
-            <small>
-              暂未确定读音：{reading.unresolved.join("、")}，可以在下方校正。
-            </small>
-          )}
-        </div>
-      )}
-      {error && (
-        <p className="field-error" role="status">
-          {error}
-        </p>
-      )}
+      <div
+        className="editor-reading"
+        aria-label={`第${number}句自动注音`}
+        aria-busy={updating}
+        tabIndex={0}
+      >
+        {error ? (
+          <p className="field-error" role="status">
+            {error}
+          </p>
+        ) : reading && turn.text.trim() ? (
+          <>
+            <RubyText tokens={reading.tokens} />
+            {reading.unresolved.length > 0 && (
+              <small>
+                暂未确定读音：{reading.unresolved.join("、")}，可以在下方校正。
+              </small>
+            )}
+          </>
+        ) : (
+          <span className="editor-reading-placeholder">
+            {turn.text.trim()
+              ? "正在准备平假名…"
+              : "输入日语后，这里会显示平假名。"}
+          </span>
+        )}
+      </div>
       <details className="editor-optional">
         <summary>释义与特殊读音校正（选填）</summary>
         <div className="translation-edit">
