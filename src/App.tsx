@@ -1102,12 +1102,6 @@ function App() {
         <footer className="workspace-footer">
           <span>Kotoba Loop</span>
           <span>听一遍，答一句，再练习。</span>
-          <button
-            className="text-button"
-            onClick={() => changePage("settings")}
-          >
-            设置与备份
-          </button>
         </footer>
       </div>
       <dialog
@@ -1134,26 +1128,26 @@ function App() {
               <div className="eyebrow">YOUR WORDS, YOUR DRIVE.</div>
               <h2>
                 {libraryState.account
-                  ? "继续连接你的 Google 云盘。"
-                  : "登录后，资料自动建立。"}
+                  ? "继续使用你的练习资料。"
+                  : "保存你的学习进度。"}
               </h2>
               <p className="modal-subtitle">
                 {libraryState.account
                   ? `已记住账号：${libraryState.account.email || libraryState.account.name}`
-                  : "直接在这里编辑，自动保存到你自己的 Google Drive。"}
+                  : "登录后，换设备也能接着练。"}
               </p>
               <div className="connect-explanation">
-                <strong>无需选择表格，也不用自己建立文件</strong>
+                <strong>台词和进度，自动保存。</strong>
                 <p>
                   {libraryState.account
-                    ? "连接后会继续使用这个账号的练习资料，同步本机修改；无需重复建立文件。"
-                    : "APP会在你的Drive里建立私人练习资料。普通日语直接填写，平假名自动生成；先保存本机，再同步云端。"}
+                    ? "连接后会自动同步你的修改。"
+                    : "练习资料保存在你自己的 Google 账号里。"}
                 </p>
-                <p>只使用APP创建或你明确选定的文件，默认不共享。</p>
+                <p>只访问你为本 APP 授权的资料，不会公开分享。</p>
               </div>
               {!googleConfigured && (
                 <p className="notice">
-                  此部署尚未配置Google连接。你仍可编辑本机练习册并导出备份。
+                  暂时无法连接 Google，你仍可以在这台设备上练习。
                 </p>
               )}
               <button
@@ -1168,8 +1162,8 @@ function App() {
                   : !googleReady
                     ? "正在准备Google连接…"
                     : libraryState.account
-                      ? "继续连接 Google 并同步"
-                      : "登录 Google，自动建立个人资料"}
+                      ? "继续连接 Google"
+                      : "使用 Google 登录"}
               </button>
               {error && !googleReady && (
                 <div role="status" className="field-error">
@@ -1192,7 +1186,7 @@ function App() {
                   changePage("materials");
                 }}
               >
-                先在本机建立练习册 <Icon name="arrow" size={16} />
+                先在这台设备练习 <Icon name="arrow" size={16} />
               </button>
             </>
           )}

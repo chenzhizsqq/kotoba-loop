@@ -11,7 +11,6 @@ import {
   cloneBook,
   dirty,
   fromPractice,
-  GUEST,
   newScene,
   newTurn,
   parseBackup,
@@ -37,21 +36,6 @@ export function downloadJSON(value: unknown, name: string) {
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-export function saveLabel(state: LibraryState, controller: LibraryController) {
-  if (state.saving) return "正在保存本机…";
-  if (state.error) return "保存或同步需要处理";
-  if (controller.conflicts().length) return "有版本冲突，内容已保留";
-  if (state.syncing) return "正在同步 Google Drive…";
-  if (state.records.some(dirty))
-    return state.connected
-      ? "本机已保存，等待云端同步"
-      : "本机已保存，尚未同步";
-  return state.connected
-    ? "已同步 Google Drive"
-    : state.account
-      ? "已记住账号，云盘尚未连接"
-      : "本机缓存，可连接 Google 同步";
 }
 export function compactSaveLabel(
   state: LibraryState,
@@ -333,6 +317,11 @@ export default function LibraryPanel({
   onMaterials: () => void;
 }) {
   const settings = view === "settings";
+  const lastSyncedAt = state.records.reduce(
+    (latest, r) =>
+      Math.max(latest, r.lastSyncedAt ? Date.parse(r.lastSyncedAt) : 0),
+    0,
+  );
   const [error, setError] = useState(""),
     [working, setWorking] = useState(false),
     [trash, setTrash] = useState(false),
@@ -479,7 +468,7 @@ export default function LibraryPanel({
           </h1>
           <p>
             {settings
-              ? "管理账号、自动保存和资料备份。"
+              ? "专心练习，内容自动保存。"
               : "写下想说的日语，平假名自动出现。"}
           </p>
         </div>
@@ -503,62 +492,34 @@ export default function LibraryPanel({
             <strong>
               {state.account
                 ? state.account.email || state.account.name
-                : "先从本机开始，也可以连接 Google"}
+                : "换设备也能接着练"}
             </strong>
             <p role="status">
               {state.connecting
                 ? state.restoring
-                  ? "正在恢复你的 Google Drive 连接…"
-                  : "正在连接你的 Google 账号…"
-                : saveLabel(state, controller)}
+                  ? "正在恢复连接…"
+                  : "正在连接…"
+                : compactSaveLabel(state, controller)}
             </p>
             <small>
               {state.account
                 ? state.connected
-                  ? "修改会自动同步到你的 Google 云盘。"
-                  : "已记住你的账号，本机资料可继续使用。点击继续连接即可同步。"
-                : "无需填写表格。连接后会自动建立你的个人资料。"}
+                  ? "内容会自动保存，无需手动操作。"
+                  : "可以在这台设备上继续练习，连接账号后可在其他设备使用。"
+                : "使用 Google 登录，保存你的台词和学习进度。"}
             </small>
-            {state.records.some((r) => r.lastSyncedAt) && (
-              <p className="muted-text">
-                上次同步：
-                {new Date(
-                  state.records.reduce(
-                    (latest, r) =>
-                      Math.max(
-                        latest,
-                        r.lastSyncedAt ? Date.parse(r.lastSyncedAt) : 0,
-                      ),
-                    0,
-                  ),
-                ).toLocaleString()}
-              </p>
-            )}
           </div>
-          <div className="button-row">
-            {state.connected ? (
-              <>
-                <button
-                  className="button button-outline small"
-                  disabled={state.syncing || working}
-                  onClick={() => void run(() => controller.sync(true))}
-                >
-                  <Icon name="refresh" size={16} />
-                  立即同步
-                </button>
-              </>
-            ) : (
+          {!state.connected && (
+            <div className="button-row">
               <button
                 className="button button-primary small"
                 disabled={!state.ready || state.connecting}
                 onClick={onConnect}
               >
-                {state.account
-                  ? "继续连接 Google 并同步"
-                  : "登录 Google 并同步"}
+                {state.account ? "继续连接 Google" : "使用 Google 登录"}
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </section>
       )}
       {settings && state.guestDrafts.length > 0 && (
@@ -963,79 +924,103 @@ export default function LibraryPanel({
                     </div>
                   </>
                 )}
-                <div className="book-editor-tools">
-                  <button
-                    className="text-button"
-                    onClick={() =>
-                      void run(async () =>
-                        downloadJSON(
-                          await controller.exportBooks([book.id]),
-                          "kotoba-loop-backup.json",
-                        ),
-                      )
-                    }
-                  >
-                    导出当前练习册
-                  </button>
-                  <button
-                    className="text-button"
-                    disabled={!state.connected}
-                    onClick={() =>
-                      void run(async () =>
-                        setHistory(await controller.history(book.id)),
-                      )
-                    }
-                  >
-                    查看历史版本
-                  </button>
-                  <button
-                    className="text-button danger-text"
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          "将这本练习册移入回收站？30天内可以恢复，其他设备会在同步后看到删除状态。",
+                <details className="editor-optional">
+                  <summary>练习册选项</summary>
+                  <div className="book-editor-tools">
+                    <button
+                      className="text-button"
+                      onClick={() =>
+                        void run(async () =>
+                          downloadJSON(
+                            await controller.exportBooks([book.id]),
+                            "kotoba-loop-backup.json",
+                          ),
                         )
-                      )
-                        void run(() => controller.setDeleted(book.id, true));
-                    }}
-                  >
-                    移入回收站
-                  </button>
-                </div>
-                {history.length > 0 && (
-                  <div className="history-list">
-                    <h3>历史版本</h3>
-                    <p className="editor-help">
-                      恢复会建立新版本，当前内容不会直接被覆盖。
-                    </p>
-                    {history.map((m) => (
-                      <div key={m.fileId}>
-                        <span>{new Date(m.updatedAt).toLocaleString()}</span>
-                        <button
-                          className="text-button"
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                "使用这个历史版本建立新的当前版本？建议先导出尚未同步的修改。",
-                              )
-                            )
-                              void run(() => controller.restore(m));
-                          }}
-                        >
-                          恢复此版本
-                        </button>
-                      </div>
-                    ))}
+                      }
+                    >
+                      导出当前练习册
+                    </button>
+                    <button
+                      className="text-button"
+                      disabled={!state.connected}
+                      onClick={() =>
+                        void run(async () =>
+                          setHistory(await controller.history(book.id)),
+                        )
+                      }
+                    >
+                      查看历史版本
+                    </button>
+                    <button
+                      className="text-button danger-text"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            "将这本练习册移入回收站？30天内可以恢复，其他设备会在同步后看到删除状态。",
+                          )
+                        )
+                          void run(() => controller.setDeleted(book.id, true));
+                      }}
+                    >
+                      移入回收站
+                    </button>
                   </div>
-                )}
+                  {history.length > 0 && (
+                    <div className="history-list">
+                      <h3>历史版本</h3>
+                      <p className="editor-help">
+                        恢复会建立新版本，当前内容不会直接被覆盖。
+                      </p>
+                      {history.map((m) => (
+                        <div key={m.fileId}>
+                          <span>{new Date(m.updatedAt).toLocaleString()}</span>
+                          <button
+                            className="text-button"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  "使用这个历史版本建立新的当前版本？建议先导出尚未同步的修改。",
+                                )
+                              )
+                                void run(() => controller.restore(m));
+                            }}
+                          >
+                            恢复此版本
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </details>
               </>
             )}
           </section>
         </div>
       )}
       {settings && (
-        <details className="library-more white-card" open>
-          <summary>备份与导入</summary>
+        <details className="library-more white-card">
+          <summary>更多选项</summary>
+          {state.connected && (
+            <div className="button-row">
+              <button
+                className="button button-outline small"
+                disabled={state.syncing || working}
+                onClick={() => void run(() => controller.sync(true))}
+              >
+                <Icon name="refresh" size={16} />
+                手动同步
+              </button>
+              <span className="editor-help">
+                通常无需操作，内容会自动保存。
+              </span>
+            </div>
+          )}
+          {lastSyncedAt > 0 && (
+            <p className="editor-help">
+              上次同步：{new Date(lastSyncedAt).toLocaleString()}
+            </p>
+          )}
+          <h2>备份与导入</h2>
           <div className="button-row">
             <button
               className="button button-outline small"
@@ -1181,18 +1166,12 @@ export default function LibraryPanel({
         ref={file}
         type="file"
         className="visually-hidden"
+        aria-hidden="true"
+        tabIndex={-1}
         accept=".json,.xlsx,application/json"
         aria-label="选择练习备份或Excel"
         onChange={(e) => void inspectFile(e.target.files?.[0])}
       />
-      {settings && (
-        <p className="bottom-note">
-          {state.owner === GUEST
-            ? "本机草稿尚未保存到云端。"
-            : "资料在你自己的Google Drive中，其他账号不会自动读取。"}{" "}
-          清理浏览器前，请确认云端同步完成或导出备份。
-        </p>
-      )}
     </>
   );
 }
