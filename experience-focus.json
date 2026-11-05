@@ -1,0 +1,6 @@
+{
+  "version": 3,
+  "path": "/v3/",
+  "name": "贴日语看读音",
+  "deployment": "Overlay this version onto the latest full static package; preserve other versions."
+}
