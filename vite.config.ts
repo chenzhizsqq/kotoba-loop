@@ -18,5 +18,13 @@ export default defineConfig({
     },
   ],
   server: { port: 5173, strictPort: true },
-  build: { sourcemap: false },
+  build: {
+    sourcemap: false,
+    rollupOptions: {
+      input: Object.fromEntries([
+        ["main", resolve("index.html")],
+        ...[1, 2, 3, 4, 5].map((n) => [`v${n}`, resolve(`v${n}/index.html`)]),
+      ]),
+    },
+  },
 });
