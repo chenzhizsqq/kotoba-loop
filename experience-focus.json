@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "path": "/v1/",
+  "name": "先体验效果",
+  "deployment": "Overlay this version onto the latest full static package; preserve other versions."
+}
