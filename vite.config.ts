@@ -23,7 +23,7 @@ export default defineConfig({
     rollupOptions: {
       input: Object.fromEntries([
         ["main", resolve("index.html")],
-        ...[1, 2, 3, 4, 5].map((n) => [`v${n}`, resolve(`v${n}/index.html`)]),
+        ...[0, 1, 2, 3, 4, 5].map((n) => [`v${n}`, resolve(`v${n}/index.html`)]),
       ]),
     },
   },
