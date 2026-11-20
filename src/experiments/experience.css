@@ -382,12 +382,6 @@ textarea:focus {
   filter: brightness(1.1);
   transform: translateY(-1px);
 }
-.xp-speed {
-  background: transparent;
-  padding: 9px 0;
-  color: #6d7e68;
-  font-size: 11px;
-}
 .xp-speaking {
   padding: 20px 28px;
   display: flex;
@@ -1104,9 +1098,6 @@ textarea:focus {
   .xp-listen {
     font-size: 13px;
     padding: 13px 17px;
-  }
-  .xp-speed {
-    font-size: 10px;
   }
   .xp-speaking {
     padding: 18px;

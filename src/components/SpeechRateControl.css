@@ -1,0 +1,33 @@
+.speech-rate-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.speech-rate-control select {
+  appearance: none;
+  min-height: 44px;
+  border: 1px solid #cdd7ce;
+  border-radius: 8px;
+  padding: 8px 30px 8px 10px;
+  font: inherit;
+  color: inherit;
+  background-color: #fff;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    calc(100% - 15px) 50%,
+    calc(100% - 11px) 50%;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+.speech-rate-control select:focus-visible {
+  outline: 2px solid var(--accent, #275c48);
+  outline-offset: 3px;
+}

@@ -9,6 +9,8 @@ import { fromPractice, practiceFromDocument } from "./lib/library-model";
 import { Icon } from "./components/Icon";
 import RubyText, { type ReadingMode } from "./components/RubyText";
 import JapaneseReading from "./components/JapaneseReading";
+import SpeechRateControl from "./components/SpeechRateControl";
+import { normalizeSpeechRate } from "./lib/speech-rate";
 import LibraryPanel, {
   downloadJSON,
   compactSaveLabel,
@@ -35,7 +37,7 @@ function App() {
   const readingMode = controller.getSettings().readingMode;
   const setReadingMode = (value: ReadingMode) =>
     controller.updateSettings({ readingMode: value });
-  const speed = controller.getSettings().speed;
+  const speed = normalizeSpeechRate(controller.getSettings().speed);
   const setSpeed = (value: number) =>
     controller.updateSettings({ speed: value });
   const [readingState, setReadingState] = useState("loading"),
@@ -789,21 +791,14 @@ function App() {
                               size={18}
                             />
                           </button>
-                          <label className="speed-control">
-                            <span>语速</span>
-                            <select
-                              value={speed}
-                              onChange={(e) => {
-                                speech.stop();
-                                setSpeed(Number(e.target.value));
-                              }}
-                              aria-label="朗读语速"
-                            >
-                              <option value={0.65}>0.65×</option>
-                              <option value={0.85}>0.85×</option>
-                              <option value={1}>1.0×</option>
-                            </select>
-                          </label>
+                          <SpeechRateControl
+                            className="speed-control"
+                            value={speed}
+                            onChange={(rate) => {
+                              speech.stop();
+                              setSpeed(rate);
+                            }}
+                          />
                         </div>
                         <button
                           className="button button-primary main-action"

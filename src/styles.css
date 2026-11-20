@@ -796,16 +796,8 @@ nav {
   border-left: 1px solid #e7ebdf;
   padding-left: 12px;
   margin-left: 4px;
-  color: #a2ac96;
-  font-size: 11px;
-}
-.speed-control select {
-  border: 0;
-  background: transparent;
-  color: #6d805b;
-  font-size: 12px;
-  padding: 5px 2px;
-  cursor: pointer;
+  color: #5e7054;
+  font-size: 14px;
 }
 .main-action {
   min-width: 153px;

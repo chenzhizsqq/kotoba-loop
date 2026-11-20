@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import RubyText from "../components/RubyText";
 import { useSpeech } from "../hooks/useSpeech";
+import SpeechRateControl from "../components/SpeechRateControl";
+import { DEFAULT_SPEECH_RATE, normalizeSpeechRate } from "../lib/speech-rate";
 import { readJapaneseMany } from "../lib/japanese";
 import { analyzeJapanese, type ReadingResult } from "../lib/japanese-engine";
 import {
@@ -112,6 +114,7 @@ function Primary({
 }
 
 function Session({
+  version,
   draft,
   update,
   topic,
@@ -120,6 +123,7 @@ function Session({
   compact = false,
   onComplete,
 }: {
+  version: Version;
   draft: Draft;
   update: (next: Draft) => void;
   topic?: Topic;
@@ -134,7 +138,16 @@ function Session({
   const [done, setDone] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
-  const [slow, setSlow] = useState(true);
+  const speedKey = `kotoba-loop:experience:v${version}:speech-rate:1`;
+  const [speed, setSpeed] = useState(() => {
+    try {
+      return normalizeSpeechRate(
+        Number(localStorage.getItem(speedKey) ?? DEFAULT_SPEECH_RATE),
+      );
+    } catch {
+      return DEFAULT_SPEECH_RATE;
+    }
+  });
   const field = useRef<HTMLTextAreaElement>(null);
   const answer = useReading(draft.answer);
   const question = useReading(draft.question);
@@ -151,7 +164,7 @@ function Session({
   const sample = topic && plain(draft.answer) === plain(topic.answer);
   const listen = (text: string) => {
     setHeard(true);
-    speech.speak(text, slow ? 0.8 : 1);
+    speech.speak(text, speed);
   };
   async function copy() {
     setCopyError("");
@@ -283,13 +296,18 @@ function Session({
             <Glyph />
             {speech.status === "speaking" ? "再听一遍" : "听日语朗读"}
           </button>
-          <button
-            className="xp-speed"
-            aria-pressed={slow}
-            onClick={() => setSlow((v) => !v)}
-          >
-            {slow ? "慢一点 · 0.8×" : "正常 · 1.0×"}
-          </button>
+          <SpeechRateControl
+            value={speed}
+            onChange={(rate) => {
+              speech.stop();
+              setSpeed(rate);
+              try {
+                localStorage.setItem(speedKey, String(rate));
+              } catch {
+                // A blocked preference write must not prevent listening.
+              }
+            }}
+          />
           {speech.status !== "idle" && (
             <button className="xp-text" onClick={speech.stop}>
               停止
@@ -408,6 +426,7 @@ export default function Experience({ version }: { version: Version }) {
   }, [selected, lesson, wizard]);
   const session = (extra: Partial<Parameters<typeof Session>[0]> = {}) => (
     <Session
+      version={version}
       draft={draft}
       update={update}
       topic={topics[selected ?? 0]}
@@ -791,7 +810,12 @@ export default function Experience({ version }: { version: Version }) {
                 {showSaved ? "收起" : "打开保存在本机的准备稿"}
               </button>
               {showSaved && (
-                <Session draft={draft} update={update} editorFirst />
+                <Session
+                  version={version}
+                  draft={draft}
+                  update={update}
+                  editorFirst
+                />
               )}
             </div>
           )}

@@ -3,6 +3,7 @@ import { LibraryController } from "./library-controller";
 import type { LibraryStorage } from "./library-storage";
 import type { DriveLibrary } from "./drive-library";
 import { DriveError } from "./google";
+import { SPEECH_RATES } from "./speech-rate";
 import {
   defaults,
   dirty,
@@ -137,6 +138,32 @@ afterEach(() => {
 });
 
 describe("local-first personal libraries", () => {
+  it("saves all five speech rates and restores the selected rate locally and on another device", async () => {
+    const store = new MemoryStorage(),
+      c = await client(store),
+      cloud = new Cloud();
+    await connect(c, cloud);
+    c.updateSettings({ readingMode: "hiragana" });
+    for (const speed of SPEECH_RATES) {
+      c.updateSettings({ speed });
+      await c.sync(true);
+      expect(c.getSnapshot().error).toBe("");
+      expect(
+        cloud.writes.filter((s) => s.kind === "settings").at(-1)?.data,
+      ).toMatchObject({ speed, readingMode: "hiragana" });
+    }
+    const reopened = await client(store);
+    expect(reopened.getSettings()).toMatchObject({
+      speed: 1.5,
+      readingMode: "hiragana",
+    });
+    const otherDevice = await client();
+    await connect(otherDevice, cloud);
+    expect(otherDevice.getSettings()).toMatchObject({
+      speed: 1.5,
+      readingMode: "hiragana",
+    });
+  });
   it("keeps local edits and the user's selection during a background connection restore", async () => {
     const storage = new MemoryStorage(),
       first = await client(storage),

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   annotationFor,
   byteSize,
+  defaults,
   cloneBook,
   heads,
   newBook,
@@ -13,8 +14,27 @@ import {
   validateSnapshot,
   type SnapshotMeta,
 } from "./library-model";
+import { normalizeSpeechRate } from "./speech-rate";
 
 describe("versioned Japanese practice documents", () => {
+  it.each([0.65, 0.85])(
+    "retains legacy %s× snapshots and the user's reading mode",
+    (speed) => {
+      const data = { ...defaults(), speed, readingMode: "hiragana" as const };
+      const snapshot = validateSnapshot({
+        schemaVersion: 1,
+        kind: "settings",
+        entityId: "preferences",
+        versionId: "old-settings",
+        baseVersion: null,
+        parents: [],
+        updatedAt: "2026-10-27T00:00:00Z",
+        data,
+      });
+      expect(snapshot.data).toEqual(data);
+      expect(normalizeSpeechRate(speed)).toBe(0.75);
+    },
+  );
   it("allows editable empty drafts but starts practice only with both roles filled", () => {
     const book = newBook();
     expect(validateData(book)).toEqual(book);

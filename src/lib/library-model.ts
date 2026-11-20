@@ -1,6 +1,7 @@
 import type { PracticeBook, ReviewMap, WorkbookData } from "../types";
 import { parseRuby } from "./ruby";
 import { parseWorkbook } from "./workbook";
+import { DEFAULT_SPEECH_RATE, SPEECH_RATES } from "./speech-rate";
 
 export const MAX_BOOK_BYTES = 5 * 1024 * 1024;
 export const MAX_TURNS = 5000;
@@ -72,7 +73,7 @@ export type LocalRecord = {
 export const defaults = (): SettingsData => ({
   kind: "settings",
   id: "preferences",
-  speed: 0.85,
+  speed: DEFAULT_SPEECH_RATE,
   readingMode: "ruby",
 });
 export const entityKey = (kind: EntityKind, id: string) => `${kind}:${id}`;
@@ -255,7 +256,7 @@ export function validateData(value: unknown): EntityData {
   } else if (value.kind === "settings") {
     if (
       value.id !== "preferences" ||
-      ![0.65, 0.85, 1].includes(Number(value.speed)) ||
+      ![...SPEECH_RATES, 0.65, 0.85].includes(Number(value.speed)) ||
       !["ruby", "hiragana", "original"].includes(String(value.readingMode))
     )
       throw new Error("设置格式无效。");
