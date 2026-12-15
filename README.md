@@ -1,4 +1,34 @@
-# Kotoba Loop（ことばループ）v0.4
+# Kotoba Loop
+
+Practice a Japanese conversation in your browser. Write both sides of a dialogue, listen to the other person's lines, and answer aloud when playback pauses. The app adds furigana above kanji and uses a Japanese voice installed on your device.
+
+**React · TypeScript · Vite · IndexedDB · Google Drive API**
+
+## Keeping drafts safe when a connection drops
+
+The editor saves drafts in IndexedDB before uploading them to Google Drive. Separate indicators tell you whether a change is saved on this device and whether it has reached Drive. If you edit the same conversation on two devices, the app preserves both versions until you choose one.
+
+- [Sync controller](src/lib/library-controller.ts) groups rapid edits and keeps drafts available after a failed sync.
+- [Drive storage](src/lib/drive-library.ts) versions dialogue text and practice progress separately.
+- [Conflict and retry tests](src/lib/library-controller.test.ts#L322-L390) cover a lost upload response, edits during an upload, and two devices editing at once.
+
+## Try it locally
+
+Use Node.js 22.12 or later.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the local URL, enter a few lines, and reload the page. Your draft should still be there without signing in. Run `npm test` to check the sync behavior.
+
+For optional Drive sync, enable the Google Drive API, register the local origin with your OAuth client, and copy [.env.example](.env.example) to `.env.local`. Set `VITE_GOOGLE_CLIENT_ID` to the public client ID and restart the dev server. Keep client secrets and access tokens out of the file.
+
+<details>
+<summary>日本語で読む</summary>
+
+**Kotoba Loop（ことばループ）v0.4**
 
 自分で用意した日本語の会話を、ブラウザで聞いて答える練習アプリです。漢字にふりがなを付け、相手の台詞の後で再生を止めます。自分のペースで答えてから、次の台詞に進めます。
 
@@ -23,9 +53,10 @@ npm run dev
 
 ブラウザで練習文を入力し、ページを再読み込みすると、ログインせずに端末内の保存を確認できます。同期を試す場合は [.env.example](.env.example) を参考にご自身の Google OAuth クライアント ID を設定してください。テストは `npm test` で実行できます。
 
----
+</details>
 
-## 中文说明
+<details>
+<summary>中文说明</summary>
 
 用自己准备好的日语对话练习听力和回答。直接在 APP 内编辑普通日语，自动显示平假名；轮到自己时停下来，点击“我答完了”继续。
 
@@ -148,3 +179,5 @@ src/App.tsx                    页面与听答流程
 单元测试覆盖真实日语词典、旧格式兼容、UTF-8和容量限制、响应丢失后的幂等重试、上传期间继续输入、并发分支、离线冲突、账号隔离、授权过期、存储失败、历史恢复和Drive上传协议。模拟云端测试不替代真实多账号及手机设备验收；实施记录见 `docs/implementation.md`。
 
 生产构建输出到 `dist/`。公开部署、真实iPhone/Android音色与长时间弱网测试仍需发布前验收。
+
+</details>
